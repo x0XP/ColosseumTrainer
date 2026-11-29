@@ -47,3 +47,31 @@ describe("Ocellus's own audio settings", () => {
     }, { effects: false, area: false })).not.toThrow();
   });
 });
+
+import {OCELLUS_SERVER_SOUND_IDS,preloadOcellusServerSounds} from "../OcellusAudio";
+import {presentationAt} from "../OcellusPresentation";
+import {stageAt} from "../Phase4Rules";
+
+test("all server sound IDs used by every transition style are in the startup preload",()=>{
+ const actual=new Set<number>();
+ for(const seed of [0,1,5,42])for(let tick=0;tick<128;tick++)
+  for(const cue of presentationAt(stageAt(tick),seed).sounds)actual.add(cue.id);
+ expect([...actual].sort((a,b)=>a-b)).toEqual([...OCELLUS_SERVER_SOUND_IDS].sort((a,b)=>a-b));
+});
+test("startup waits for all nine actual decoded buffers including the first random attack",async()=>{
+ let finish!:()=>void;
+ const slow=new Promise<{length:number}>(resolve=>{finish=()=>resolve({length:22050});});
+ const load=jest.fn((id:number)=>id===12572?slow:Promise.resolve({length:22050}));
+ let ready=false;
+ const pending=preloadOcellusServerSounds(true,load).then(()=>{ready=true;});
+ await Promise.resolve();await Promise.resolve();
+ expect(load.mock.calls.map(([id])=>id)).toEqual([...OCELLUS_SERVER_SOUND_IDS]);
+ expect(ready).toBe(false);
+ finish();await pending;expect(ready).toBe(true);
+});
+test("unsupported WebAudio skips warmup but missing packaged sound rejects readiness",async()=>{
+ const load=jest.fn(async()=>null);
+ await preloadOcellusServerSounds(false,load);expect(load).not.toHaveBeenCalled();
+ await expect(preloadOcellusServerSounds(true,load)).rejects.toThrow("Missing Ocellus server sound buffer");
+ await expect(preloadOcellusServerSounds(true,async()=>({length:0}))).rejects.toThrow("Missing Ocellus server sound buffer");
+});

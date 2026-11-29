@@ -28,6 +28,7 @@ import { floorLayersAt, drawOcellusFloorMarkers, drawOcellusGround } from "./Oce
 import { drawNativeOverheadIcon, drawRiftChargeBar, drawNativeNpcHealth } from "./OcellusNpcHud";
 import { specialTellSpotId,fragmentVisibleAt } from "./OcellusVisualCues";
 import {OcellusCueClock} from "./OcellusCueClock";
+import {preloadOcellusServerSounds} from "./OcellusAudio";
 import { presentationAt, OCELLUS_DEATH_TICKS, OCELLUS_VICTORY_COUNTDOWN, OCELLUS_DEATH_EFFECTS, RIFT_CHARGE_TICKS, RIFT_DESPAWN_TICKS, RIFT_DETONATE_COUNTDOWN, riftBurstVisual, areaCueVolume } from "./OcellusPresentation";
 import type { Effect, FightStats, FrameResult, GamePrayer, Orb, Mark } from "./Phase4Simulation";
 import { appendOcellusGameMessage } from "./OcellusGameMessages";
@@ -417,6 +418,14 @@ export class OcellusRegion extends Region {
   private notify(next: OcellusView) {
     this.view = Object.freeze(next);
     for (const callback of Array.from(this.listeners)) callback();
+  }
+
+  override async preload():Promise<void>{
+    // Wait for actual synthesized server sound buffers, not just the
+    // soundpack manifest. Region preload is awaited before the first tick.
+    await Promise.all([super.preload(),
+      preloadOcellusServerSounds(!!SoundCache.context,id=>SoundCache.preload(cacheSound(id))),
+    ]);
   }
 
   override getName() { return "The Fractured Archive – Ocellus"; }

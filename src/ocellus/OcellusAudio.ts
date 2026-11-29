@@ -38,3 +38,22 @@ export function saveOcellusAudio(
   try { storage.setItem(OCELLUS_AUDIO_KEY, JSON.stringify(preference)); }
   catch { /* Browser storage may be disabled; session settings still work. */ }
 }
+
+/** All server-triggered Phase 4 cues, including the first occurrence of
+ * each random transition style. Embedded sequence sounds are warmed by
+ * the native animation loader separately. */
+export const OCELLUS_SERVER_SOUND_IDS=Object.freeze([12490,12497,12638,12537,12572,12567,12555,12556,12554]);
+
+/** Do not start the encounter with a pending synth/decode: SDK play()
+ * otherwise waits for the buffer asynchronously, after the intended tick.
+ * A browser without WebAudio may still play the silent trainer. */
+export async function preloadOcellusServerSounds(
+ hasAudio:boolean,preload:(id:number)=>Promise<{length:number}|null|undefined>,
+):Promise<void>{
+ if(!hasAudio)return;
+ await Promise.all(OCELLUS_SERVER_SOUND_IDS.map(async id=>{
+  const buffer=await preload(id);
+  if(!buffer||!Number.isFinite(buffer.length)||buffer.length<=0)
+    throw Error("Missing Ocellus server sound buffer "+id);
+ }));
+}

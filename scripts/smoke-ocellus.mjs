@@ -1328,11 +1328,11 @@ try {
   const expectedServerCues=[[5,12490,0],[14,12638,0],[39,12497,0],[45,12638,0],...firstCycleMarks.map(t=>[t,12537,0])];
   for(const [tick,id,phase] of expectedServerCues){
     const samples=serverCueTrace.filter(s=>s.tick===tick&&s.id===id);
-    if(samples.length!==1||samples[0].due!==phase||samples[0].phase<phase)
+    if(samples.length!==1||samples[0].due!==phase||samples[0].phase<phase||samples[0].starts!==1||!(samples[0].bufferFrames>0)||samples[0].context!=="running")
       throw Error("Missing or duplicate scheduled server audio cue: "+JSON.stringify({tick,id,phase,samples}));
   }
   const delayed=serverCueTrace.filter(s=>s.due>0&&s.tick<=94);
-  if(!delayed.length||delayed.some(s=>s.phase<s.due-1e-9||s.phase>1))
+  if(!delayed.length||delayed.some(s=>s.phase<s.due-1e-9||s.phase>1||s.starts!==1||!(s.bufferFrames>0)||s.context!=="running"))
     throw Error("Fractional attack audio is off the encounter clock: "+JSON.stringify(delayed));
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-server-cue-timing.json"),JSON.stringify(serverCueTrace,null,2)+"\n");
   console.log("Server audio cue scheduling verified: "+JSON.stringify({expectedServerCues,delayed}));
