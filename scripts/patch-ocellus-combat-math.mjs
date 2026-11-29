@@ -1,0 +1,87 @@
+#!/usr/bin/env node
+/** Ocellus-only patches to the pinned SDK combat math. */
+import {readFileSync,writeFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
+function replaceOnce(source,from,to){
+ if(source.split(from).length!==2)throw Error("Pinned combat math anchor changed: "+from);
+ return source.replace(from,to);
+}
+// OSRS rolls inclusive integers 0..A and 0..D. Attacker must beat defender.
+export function normalHitChance(attack,defence){
+ return attack>defence?1-(defence+2)/(2*(attack+1)):attack/(2*(defence+1));
+}
+// 29 May 2024: successful 0 rolls become 1; do not turn misses into hits.
+// Preserve a true zero maximum, guaranteed max rolls and NPC attack rules.
+export function successfulDamage(max,random,playerVsNpc){
+ const roll=Math.floor(random*(max+1));
+ return playerVsNpc&&max>0?Math.max(1,roll):roll;
+}
+export function twistedBowPercent(magicLevel,magicAttack,accuracy){
+ const magic=Math.min(250,Math.max(magicLevel,magicAttack));
+ const factor=accuracy?10:14,base=accuracy?140:250;
+ const linear=Math.trunc((3*magic-factor)/100);
+ const quadratic=Math.trunc((Math.trunc(3*magic/10)-10*factor)**2/100);
+ return Math.max(0,Math.min(base,base+linear-quadratic));
+}
+export function patchWeaponMath(source){
+ const helper=successfulDamage.toString().replace("max,random,playerVsNpc)","max:number,random:number,playerVsNpc:boolean)");
+ const chance=normalHitChance.toString().replace("attack,defence)","attack:number,defence:number)");
+ source=replaceOnce(source,"export class Weapon extends Equipment {",helper+"\n"+chance+"\n\nexport class Weapon extends Equipment {");
+ source=replaceOnce(source,"Random.get() <= this._hitChance(from, to, bonuses)","Random.get() < this._hitChance(from, to, bonuses)");
+ source=replaceOnce(source,"return Math.floor(Random.get() * (this._maxHit(from, to, bonuses) + 1));","return successfulDamage(this._maxHit(from,to,bonuses),Random.get(),from.type===UnitTypes.PLAYER&&to.type===UnitTypes.MOB);");
+ source=replaceOnce(source,"attackRoll > defenceRoll ? 1 - (defenceRoll + 2) / (2 * attackRoll + 1) : attackRoll / (2 * defenceRoll + 1)","normalHitChance(attackRoll,defenceRoll)");
+ return source;
+}
+export function patchRangedMath(source){
+ source=replaceOnce(source,`    const max = Math.floor(
+      Math.floor(
+        0.5 + ((rangedStrength * (from.bonuses.other.rangedStrength + 64)) / 640) * bonuses.gearRangeMultiplier,
+      ) * this._damageMultiplier(from, to, bonuses),
+    );`,`    const base = Math.floor(
+      0.5 + ((rangedStrength * (from.bonuses.other.rangedStrength + 64)) / 640) * bonuses.gearRangeMultiplier,
+    );
+    const max = this.scaleRangedDamage(base,from,to,bonuses);`);
+ source=replaceOnce(source,`    return Math.floor(
+      Math.floor(
+        this._rangedAttack(from, to, bonuses) * (from.bonuses.attack.range + 64) * bonuses.gearRangeMultiplier,
+      ) * this._accuracyMultiplier(from, to, bonuses),
+    );`,`    const base=Math.floor(this._rangedAttack(from,to,bonuses)*(from.bonuses.attack.range+64)*bonuses.gearRangeMultiplier);
+    return this.scaleRangedAccuracy(base,from,to,bonuses);`);
+ return replaceOnce(source,"  _accuracyMultiplier(from: Unit, to: Unit, bonuses: AttackBonuses) {",`  protected scaleRangedDamage(base:number,from:Unit,to:Unit,bonuses:AttackBonuses){
+    return Math.floor(base*this._damageMultiplier(from,to,bonuses));
+  }
+  protected scaleRangedAccuracy(base:number,from:Unit,to:Unit,bonuses:AttackBonuses){
+    return Math.floor(base*this._accuracyMultiplier(from,to,bonuses));
+  }
+  _accuracyMultiplier(from: Unit, to: Unit, bonuses: AttackBonuses) {`);
+}
+export function patchTwistedBowMath(source){
+ const helper=twistedBowPercent.toString().replace("magicLevel,magicAttack,accuracy)","magicLevel:number,magicAttack:number,accuracy:boolean)");
+ source=replaceOnce(source,"export class TwistedBow extends RangedWeapon {",helper+"\n\nexport class TwistedBow extends RangedWeapon {");
+ const start="  _accuracyMultiplier(from: Unit, to: Unit, bonuses: AttackBonuses) {";
+ const end="  get attackAnimationId() {";
+ if(source.split(start).length!==2||source.split(end).length!==2)throw Error("Pinned Twisted Bow formula anchor changed");
+ const i=source.indexOf(start),j=source.indexOf(end,i);
+ if(j<i)throw Error("Twisted Bow formula order changed");
+ return source.slice(0,i)+`  _accuracyMultiplier(from:Unit,to:Unit,bonuses:AttackBonuses){
+    return twistedBowPercent(to.currentStats.magic,to.bonuses.attack.magic,true)/100;
+  }
+  _damageMultiplier(from:Unit,to:Unit,bonuses:AttackBonuses){
+    return twistedBowPercent(to.currentStats.magic,to.bonuses.attack.magic,false)/100;
+  }
+  protected override scaleRangedDamage(base:number,from:Unit,to:Unit,bonuses:AttackBonuses){
+    return Math.trunc(base*twistedBowPercent(to.currentStats.magic,to.bonuses.attack.magic,false)/100);
+  }
+  protected override scaleRangedAccuracy(base:number,from:Unit,to:Unit,bonuses:AttackBonuses){
+    return Math.trunc(base*twistedBowPercent(to.currentStats.magic,to.bonuses.attack.magic,true)/100);
+  }
+
+`+source.slice(j);
+}
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+ const root=process.argv[2];if(!root)throw Error("Expected pinned SDK root");
+ for(const [name,fn] of [["src/sdk/gear/Weapon.ts",patchWeaponMath],["src/sdk/weapons/RangedWeapon.ts",patchRangedMath],["src/content/weapons/TwistedBow.ts",patchTwistedBowMath]]){
+  const path=root+"/"+name;
+  writeFileSync(path,fn(readFileSync(path,"utf8")));
+ }
+}

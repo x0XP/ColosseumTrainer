@@ -1,0 +1,67 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {normalHitChance,successfulDamage,twistedBowPercent,patchWeaponMath,patchRangedMath,patchTwistedBowMath} from "./patch-ocellus-combat-math.mjs";
+
+test("normal hit chance matches enumeration of every inclusive attack/defence pair",()=>{
+ for(let attack=0;attack<=25;attack++)for(let defence=0;defence<=25;defence++){
+  let wins=0;
+  for(let a=0;a<=attack;a++)for(let d=0;d<=defence;d++)if(a>d)wins++;
+  assert.ok(Math.abs(normalHitChance(attack,defence)-wins/((attack+1)*(defence+1)))<1e-12);
+ }
+});
+test("successful player hits retain the original uniform roll with zero promoted to one",()=>{
+ assert.deepEqual([0,.25,.5,.75].map(r=>successfulDamage(3,r,true)),[1,1,2,3]);
+ assert.equal(successfulDamage(0,0,true),0);
+ assert.equal(successfulDamage(10,0,false),0);
+ for(let max=1;max<=120;max++){
+  assert.equal(successfulDamage(max,0,true),1);
+  assert.equal(successfulDamage(max,.999999,true),max);
+ }
+});
+test("Twisted Bow uses intermediate integer rounding and outside-CoX cap",()=>{
+ const vectors=[[0,0,40,54],[100,0,93,131],[150,0,114,164],[200,0,129,191],[244,0,140,213],[250,0,140,215],[300,0,140,215],[150,250,140,215]];
+ for(const [level,bonus,acc,dmg] of vectors){
+  assert.equal(twistedBowPercent(level,bonus,true),acc,"accuracy at "+level+"/"+bonus);
+  assert.equal(twistedBowPercent(level,bonus,false),dmg,"damage at "+level+"/"+bonus);
+ }
+});
+test("Twisted Bow scaling uses the greater of magic level and attack bonus",()=>{
+ for(let magic=0;magic<=400;magic++)for(const mode of [true,false]){
+  assert.equal(twistedBowPercent(magic,0,mode),twistedBowPercent(0,magic,mode));
+  assert.equal(twistedBowPercent(magic,0,mode),twistedBowPercent(Math.min(250,magic),0,mode));
+ }
+});
+test("integer Tbow percent avoids binary-float truncation on exact boundaries",()=>{
+ assert.equal(Math.trunc(90*twistedBowPercent(300,0,true)/100),126);
+ assert.equal(Math.trunc(100*twistedBowPercent(300,0,false)/100),215);
+ assert.equal(Math.trunc(60*twistedBowPercent(300,0,false)/100),129);
+});
+test("patched base weapon distinguishes failed accuracy, minimum hit and guaranteed max",()=>{
+ const source=`export class Weapon extends Equipment {
+ _rollAttack(from,to,bonuses){
+    this.lastHitHit=false;
+    const modifiers=to.incomingAttackRollModifiers({attacker:from,weapon:this,bonuses});
+    const didHit=modifiers.guaranteedHit || Random.get() <= this._hitChance(from, to, bonuses);
+    return didHit ? this._calculateHitDamage(from, to, bonuses) : 0;
+ }
+ _calculateHitDamage(from,to,bonuses){
+    this.lastHitHit=true;
+    if(to.incomingAttackRollModifiers({attacker:from,weapon:this,bonuses}).maxDamage)return this._maxHit(from,to,bonuses);
+    return Math.floor(Random.get() * (this._maxHit(from, to, bonuses) + 1));
+ }
+ _hitChance(){
+    const attackRoll=this.attackRoll,defenceRoll=this.defenceRoll;
+    return attackRoll > defenceRoll ? 1 - (defenceRoll + 2) / (2 * attackRoll + 1) : attackRoll / (2 * defenceRoll + 1);
+ }
+ _maxHit(){return this.maxHit;}
+ }`;
+ const body=patchWeaponMath(source).replace("export class","class").replaceAll(":number","").replaceAll(":boolean","");
+ const W=new Function("Equipment","Random","UnitTypes",body+"\nreturn Weapon;")(class {},{get:()=>0},{PLAYER:1,MOB:2});
+ const w=new W();w.maxHit=20;w.attackRoll=0;w.defenceRoll=0;
+ const from={type:1},target={type:2,incomingAttackRollModifiers:()=>({})};
+ assert.equal(w._rollAttack(from,target,{}),0);assert.equal(w.lastHitHit,false);
+ w.attackRoll=20;
+ assert.equal(w._rollAttack(from,target,{}),1);assert.equal(w.lastHitHit,true);
+ target.incomingAttackRollModifiers=()=>({guaranteedHit:true,maxDamage:true});
+ assert.equal(w._rollAttack(from,target,{}),20);
+});

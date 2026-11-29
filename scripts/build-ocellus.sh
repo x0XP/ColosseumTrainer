@@ -53,6 +53,8 @@ node --test scripts/patch-ocellus-world.test.mjs
 node scripts/patch-ocellus-world.mjs "${SDK_TMP}/src/sdk/World.ts"
 node --test scripts/patch-ocellus-weapons.test.mjs
 node scripts/patch-ocellus-weapons.mjs "${SDK_TMP}/src/content/weapons"
+node --test scripts/patch-ocellus-combat-math.test.mjs
+node scripts/patch-ocellus-combat-math.mjs "${SDK_TMP}"
 node --test scripts/patch-ocellus-minimap.test.mjs
 node scripts/patch-ocellus-minimap.mjs "${SDK_TMP}/src/sdk/MapController.ts"
 # The pinned RuneScape sequences may refer to effects that the actual cache
