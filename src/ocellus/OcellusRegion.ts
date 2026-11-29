@@ -161,6 +161,8 @@ export class OcellusBoss extends Mob {
   }
 
   mobName() { return "Ocellus"; }
+  /** The pinned Ocellus SDK defers ordinary-hit HP caps until landing. */
+  readonly ocellusLandingHpCap = true;
   get demonbaneMultiplier() { return OCELLUS_DEMONBANE_EFFECTIVENESS; }
   get combatLevel() { return 1601; }
   get size() { return 3; }
