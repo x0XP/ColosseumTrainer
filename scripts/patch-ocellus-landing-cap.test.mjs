@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {patchOcellusLandingCap} from "./patch-ocellus-landing-cap.mjs";
+import {patchOcellusLandingCap,verifyOcellusLaunchCap} from "./patch-ocellus-landing-cap.mjs";
+import {verifyBlowpipeHealing} from "./patch-ocellus-weapons.mjs";
 
 // Exercise actual insertion relative to the queue's hit processing and
 // post-hit callback. The rest of the SDK queue is unchanged.
@@ -46,4 +47,12 @@ test("cancel-on-death is preserved and the cap cannot be installed twice",()=>{
  assert.deepEqual(fight(20,[10],{dead:true,cancel:true}).landed,[]);
  const patched=patchOcellusLandingCap(fixture);
  assert.throws(()=>patchOcellusLandingCap(patched),/anchor changed/);
+});
+
+
+test("ordinary Ocellus damage retains the raw roll across both launch caps",()=>{
+ assert.equal(verifyOcellusLaunchCap(),12);
+});
+test("Toxic Siphon never reduces existing lifeforce overheal",()=>{
+ assert.equal(verifyBlowpipeHealing(),8);
 });
