@@ -486,3 +486,16 @@ test("fragment maturing under a standing player heals immediately, but arriving 
  expect(hasHeal(standing.glow)).toBe(true);expect(hasHeal(standing.next)).toBe(false);
  expect(hasHeal(arriving.glow)).toBe(false);expect(hasHeal(arriving.next)).toBe(true);
 });
+
+test("late fragment pickup disappears on the HP return tick, not the previous movement tick",()=>{
+ const sim=new Phase4Simulation(42),safe=tile(5,1);let frame=sim.step(safe,99,null);
+ for(let t=1;t<=24;t++)frame=sim.step(safe,99,null);
+ const orb=frame.orbs.find(o=>o.void==="inner")!;
+ const claim=sim.step(orb.tile,50,null,safe);
+ expect(claim.departingOrbs).toHaveLength(0);
+ expect(claim.orbs[0].claimAt).toBe(25);
+ const returned=sim.step(safe,50,null,orb.tile);
+ expect(returned.departingOrbs[0].claimAt).toBe(25);
+ expect(returned.effects).toContainEqual({kind:"heal",amount:49,reason:"Lifeforce returned"});
+ expect(sim.step(safe,99,null).departingOrbs).toHaveLength(0);
+});

@@ -1324,14 +1324,15 @@ try {
   const expectsAction = (id, tick) => bossTrace.actions?.some(a =>
     a.animation === id && a.tick === tick);
   for (const [id, tick] of [
-    [14863, 8], [14855, 11], [14865, 29], [14844, 32],
-    [14855, 42], [14844, 60],
-    [14863, 68], [14855, 71], [14865, 89], [14844, 92],
+    [14863, 8], [14865, 29], [14844, 32],
+    [14855, 42], [14856, 58], [14844, 60],
+    [14863, 68], [14865, 89], [14844, 92],
   ]) {
     if (!expectsAction(id, tick))
       throw new Error("Original Ocellus animation absent or off-tick: " +
         JSON.stringify({ id, tick, actions: bossTrace.actions }));
   }
+  if(expectsAction(14855,11)||expectsAction(14855,71))throw Error("Inner lifeforce incorrectly interrupts the native hover");
   const poseAt = tick => bossTrace.poses?.find(p => p.tick === tick);
   for (const tick of [8, 10, 15, 28, 29, 68, 70, 71, 88, 89]) {
     if (poseAt(tick)?.idle !== 14864)

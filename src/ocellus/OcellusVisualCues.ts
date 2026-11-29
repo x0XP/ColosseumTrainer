@@ -55,10 +55,10 @@ export function orbDepartureCue(state:Pick<OcellusView,"frame"|"departingOrbs">,
   const orb=state.departingOrbs?.find(o=>o.void===kind);
   if(!orb) return null;
   return {spotAnim:4312,loops:false,key:`orb-${kind}-${orb.createdAt}:leaving`,tile:orb.tile,
-    startedAt:orb.claimAt??orb.expiresAt,durationCycles:30};
+    startedAt:state.frame.tick,durationCycles:30};
 }
 
-export function effectCue(state: Pick<OcellusView, "frame" | "orbs" | "marks" | "impactMark">, layer: EffectLayer): VisualCue | null {
+export function effectCue(state: Pick<OcellusView, "frame" | "orbs" | "marks" | "impactMark" | "departingOrbs">, layer: EffectLayer): VisualCue | null {
   if (layer === "explosion") {
     const mark = state.marks[0] ?? (state.frame.events.some(e=>e.kind==="explosion-hit") ? state.impactMark : null);
     return mark
@@ -73,7 +73,8 @@ export function effectCue(state: Pick<OcellusView, "frame" | "orbs" | "marks" | 
       : null;
   }
   const voidKind = layer === "inner-orb" ? "inner" : "outer";
-  const orb = state.orbs.find((item) => item.void === voidKind && !item.picked);
+  const orb = state.orbs.find((item) => item.void === voidKind && (!item.picked ||
+    (item.claimAt===state.frame.tick && !state.departingOrbs?.some(o=>o.void===voidKind))));
   if (!orb) return null;
   const mature = state.frame.tick >= orb.maturesAt;
   return {

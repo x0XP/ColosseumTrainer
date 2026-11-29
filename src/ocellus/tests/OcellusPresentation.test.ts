@@ -18,7 +18,11 @@ describe("Ocellus Phase 4 native animation and server sound cues", () => {
   });
 
   test("the inner lifeforce hit alone gives Ocellus its hovering cache animation", () => {
-    expect(p(11).bossAnimation).toBe(14855);
+    expect(p(11).bossAnimation).toBeNull();
+    expect(p(42).bossAnimation).toBe(14855);
+    expect(p(58).bossAnimation).toBe(14856);
+    expect(p(57).bossAnimation).toBeNull();
+    expect(p(118).bossAnimation).toBe(14856);
     expect(p(11).playerSpotAnims).toContain(4313);
     expect(p(12).bossSpotAnims).toContain(4316);
     expect(p(42).playerSpotAnims).toContain(4313);
@@ -62,6 +66,7 @@ describe("Ocellus Phase 4 native animation and server sound cues", () => {
     expect(boss.animations.deflectLoop).toBe(14864);
     expect(boss.animations.deflectLand).toBe(14865);
     expect(boss.animations.lifeforceCast).toBe(14855);
+    expect(boss.animations.lifeforceEnd).toBe(14856);
     expect(boss.animations.transitionCast).toBe(14844);
     expect(boss.animations.death).toBe(14872);
 
@@ -114,4 +119,13 @@ test("Rift despawn begins on the kill tick and detonation retains both native ti
  expect((RIFT_DETONATE_COUNTDOWN-1)*30).toBe(RIFT_DETONATE_CYCLES);
  expect(RIFT_DESPAWN_TICKS).toBe(1);
  expect(RIFT_DETONATE_COUNTDOWN).toBe(3);
+});
+
+test("both complete cycles match the recorded boss action offsets and warning sounds",()=>{
+ for(const base of [8,68,128]){
+ const frames=Array.from({length:60},(_,i)=>presentationAt(stageAt(base+i),42));
+ expect(frames.flatMap((p,i)=>p.bossAnimation===null?[]:[[i,p.bossAnimation]])).toEqual([[0,14863],[21,14865],[24,14844],[34,14855],[50,14856],[52,14844]]);
+ expect(frames.flatMap((p,i)=>p.sounds.some(s=>s.id===12537)?[i]:[])).toEqual([9,11,13,15,17,19,40,42,44,46,48,50]);
+ expect(frames.flatMap((p,i)=>p.playerSpotAnims.includes(4340)?[i]:[])).toEqual([6,37]);
+ }
 });

@@ -10,7 +10,7 @@ import {readPayload} from "./audit-ocellus-spot-assets.mjs";
 
 export const NATIVE_MODELS=Object.freeze({
  "npc:16677":{vertices:14373,triangles:4791,scale:.6484375,animations:{
-  14840:[90,24],14844:[210,56],14846:[90,26],14849:[60,16],14851:[90,24],14855:[90,23],14857:[60,17],14863:[60,17],14864:[60,17],14865:[120,35],14872:[440,58]}},
+  14840:[90,24],14844:[210,56],14846:[90,26],14849:[60,16],14851:[90,24],14855:[90,23],14856:[30],14857:[60,17],14863:[60,17],14864:[60,17],14865:[120,35],14872:[440,58]}},
  "npc:16678":{vertices:999,triangles:333,scale:.75,animations:{14895:[40,8],14896:[30,7],14897:[30,8],14898:[60,18]}},
  "model:62440":{vertices:8316,triangles:2772,animations:{14833:[85,17]}},
  "model:62357":{vertices:1704,triangles:568,animations:{}},
@@ -40,7 +40,7 @@ export function checkSequence(label,id,a,expected){
  const frameCount=framesOf(a);
  if(!a?.lengths?.length||!a.lengths.every(x=>Number.isFinite(x)&&x>0)||frameCount!==a.lengths.length)throw Error(label+": incomplete sequence "+id);
  const cycles=a.lengths.reduce((a,b)=>a+b,0);
- if(expected&&(cycles!==expected[0]||frameCount!==expected[1]))throw Error(label+": native sequence mismatch "+id);
+ if(expected&&(cycles!==expected[0]||(expected[1]!==undefined&&frameCount!==expected[1])))throw Error(label+": native sequence mismatch "+id);
  return {id:Number(id),cycles,frames:frameCount};
 }
 export function checkNativeModel(label,p,expected){

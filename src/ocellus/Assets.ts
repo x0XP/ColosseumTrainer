@@ -17,6 +17,7 @@ export const OCELLUS_ASSETS = {
       deflectLoop: 14864,
       deflectLand: 14865,
       lifeforceCast: 14855,
+      lifeforceEnd: 14856,
       transitionCast: 14844,
       void: 14857,
       slash: 14846,

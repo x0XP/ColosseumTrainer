@@ -111,6 +111,7 @@ export class Phase4Simulation {
   private nearSquareEntry: Tile | null = null;
   private pendingSpecial: AttackStyle | null = null;
   private pendingHeal = 0;
+  private pendingDepartures:Orb[]=[];
   private pendingBossHeal = 0;
   private pendingSpecialHeals: { due: number; amount: number }[] = [];
   private stats: FightStats = emptyFightStats();
@@ -167,6 +168,8 @@ export class Phase4Simulation {
       this.stats.returned += this.pendingHeal;
       this.pendingHeal = 0;
     }
+    this.departingOrbs.push(...this.pendingDepartures);
+    this.pendingDepartures=[];
     if (this.pendingBossHeal > 0) {
       effects.push({ kind: "boss-heal", amount: this.pendingBossHeal, reason: "Unclaimed lifeforce" });
       this.pendingBossHeal = 0;
@@ -204,15 +207,16 @@ export class Phase4Simulation {
       if (!orb.picked && t >= orb.maturesAt && t < orb.expiresAt && (readyOnStandingTile||atSame(position, orb.tile))) {
         orb.picked = true;
         orb.claimAt = t;
-        this.departingOrbs.push(orb);
         this.stats.fragmentsCollected++;
         // A player already on the tile when the orb matures regains HP
         // on that same tick; stepping onto a mature orb returns it next tick.
         if (readyOnStandingTile) {
+          this.departingOrbs.push(orb);
           heal(orb.amount, "Lifeforce returned");
           this.stats.returned += orb.amount;
         } else {
           this.pendingHeal += orb.amount;
+          this.pendingDepartures.push(orb);
         }
       }
     }

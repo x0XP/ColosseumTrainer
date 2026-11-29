@@ -30,7 +30,8 @@ export function presentationAt(frame: PhaseFrame, seed: number): OcellusPresenta
   if (frame.stage === "inner-void" && offset === 21) bossAnimation = 14865; // land 1 tick before clear
   if (contains("outer-start")) sounds.push(cue(12497));
   if (contains("lifeforce-tell")) {
-    bossAnimation = 14855;
+    // L2/L6: inner tell leaves hover 14864 active; only the outer tell casts.
+    if(frame.stage==="outer-void")bossAnimation = 14855;
     playerSpotAnims.push(4313);
   }
   if (contains("lifeforce-hit") && frame.stage === "inner-void") {
@@ -41,6 +42,8 @@ export function presentationAt(frame: PhaseFrame, seed: number): OcellusPresenta
     sounds.push(cue(12638));
   }
   if (contains("explosion-mark")) sounds.push(cue(12537));
+  // L2/L6: the outer cast ends at rise+50, the sixth outer mark.
+  if(frame.cycle>0&&offset===50)bossAnimation=14856;
 
   // Sound cues occur at these documented offsets from each special's tell.
   // The melee and ranged impact audio are not played for other styles.

@@ -11,6 +11,7 @@ test("native actor geometry rejects invalid indices, colors and missing textures
 });
 test("sequence and model checks reject truncated frames, wrong native timing, pose and scale",()=>{
  assert.deepEqual(checkSequence("fixture",123,sequence,[30,2]),{id:123,cycles:30,frames:2});
+ assert.deepEqual(checkSequence("fixture",123,sequence,[30]),{id:123,cycles:30,frames:2});
  assert.throws(()=>checkSequence("fixture",123,{...sequence,lengths:[9,20]},[30,2]),/native sequence mismatch/);
  assert.throws(()=>checkSequence("fixture",123,{...sequence,rawFrames:[{}]},[30,2]),/incomplete sequence/);
  const expected={vertices:3,triangles:1,scale:.75,animations:{123:[30,2]}};
