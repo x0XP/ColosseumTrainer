@@ -33,9 +33,16 @@ export function patchOcellusWorld(source) {
       if (this.getReadyTimer <= 0) {`);
   return source;
 }
+/** Dispatch delayed area cues in the actual unpaused render loop, using
+ * the exact same tick fraction as native floor effects. Not a setTimeout. */
+export function patchOcellusCueClock(source){
+ const anchor="    this.tickPercent = Math.min(1, Math.max(0, (now - this.tickTimer) / Settings.tickMs));\n    Viewport.viewport.draw(this);";
+ if(source.split(anchor).length!==2)throw Error("Pinned SDK cue clock anchor changed");
+ return source.replace(anchor,"    this.tickPercent = Math.min(1, Math.max(0, (now - this.tickTimer) / Settings.tickMs));\n    this.regions.forEach(region=>(region as Region & {ocellusCueTick?:(percent:number)=>void}).ocellusCueTick?.(this.tickPercent));\n    Viewport.viewport.draw(this);");
+}
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const path=process.argv[2];
  if(!path)throw Error("Expected pinned SDK World.ts");
- writeFileSync(path,patchOcellusWorld(readFileSync(path,"utf8")));
+ writeFileSync(path,patchOcellusCueClock(patchOcellusWorld(readFileSync(path,"utf8"))));
  console.log("Ocellus world: resolve movement before tile hazards; retain hit queue order");
 }

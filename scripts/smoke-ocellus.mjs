@@ -1324,6 +1324,18 @@ try {
   if(pulseProof.some(p=>p.warning===0||p.impact===0))throw Error("A complete explosion pulse was not rendered: "+JSON.stringify(pulseProof));
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-complete-explosion-timing.json"),JSON.stringify(pulseProof,null,2)+"\n");
   console.log("All twelve native explosion pulses rendered on their mark and impact ticks: "+JSON.stringify(pulseProof));
+  const serverCueTrace=(await call("Runtime.evaluate",{expression:"window.__ocellusServerCueTrace??[]",returnByValue:true})).result?.value??[];
+  const expectedServerCues=[[5,12490,0],[14,12638,0],[39,12497,0],[45,12638,0],...firstCycleMarks.map(t=>[t,12537,0])];
+  for(const [tick,id,phase] of expectedServerCues){
+    const samples=serverCueTrace.filter(s=>s.tick===tick&&s.id===id);
+    if(samples.length!==1||samples[0].due!==phase||samples[0].phase<phase)
+      throw Error("Missing or duplicate scheduled server audio cue: "+JSON.stringify({tick,id,phase,samples}));
+  }
+  const delayed=serverCueTrace.filter(s=>s.due>0&&s.tick<=94);
+  if(!delayed.length||delayed.some(s=>s.phase<s.due-1e-9||s.phase>1))
+    throw Error("Fractional attack audio is off the encounter clock: "+JSON.stringify(delayed));
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-server-cue-timing.json"),JSON.stringify(serverCueTrace,null,2)+"\n");
+  console.log("Server audio cue scheduling verified: "+JSON.stringify({expectedServerCues,delayed}));
   const bossTraceResult = await call("Runtime.evaluate", {
     expression: `JSON.stringify({
       actions: window.__ocellusBossAnimationProbe?.actions ?? [],

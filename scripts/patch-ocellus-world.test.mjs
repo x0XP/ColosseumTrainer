@@ -39,3 +39,18 @@ test("ready countdown moves once without running combat",()=>{
 test("refuse unexpected SDK source",()=>{
  assert.throws(()=>patchOcellusWorld(""),/anchor changed/);
 });
+
+import {patchOcellusCueClock} from "./patch-ocellus-world.mjs";
+test("cue hook uses the unpaused draw's actual world fraction and leaves non-Ocellus regions alone",()=>{
+ const source=`if(this.isPaused){Viewport.viewport.draw(this);return;}
+    this.tickPercent = Math.min(1, Math.max(0, (now - this.tickTimer) / Settings.tickMs));
+    Viewport.viewport.draw(this);`;
+ const patched=patchOcellusCueClock(source).replace(" as Region & {ocellusCueTick?:(percent:number)=>void}","");
+ const calls=[];
+ const run=new Function("now","Settings","Viewport",patched);
+ const world={isPaused:false,tickTimer:100,regions:[{}, {ocellusCueTick:p=>calls.push(p)}]};
+ const v={viewport:{draw:()=>calls.push("draw")}};
+ run.call(world,340,{tickMs:600},v);assert.deepEqual(calls,[.4,"draw"]);
+ world.isPaused=true;run.call(world,550,{tickMs:600},v);assert.deepEqual(calls,[.4,"draw","draw"]);
+ assert.throws(()=>patchOcellusCueClock(""),/anchor changed/);
+});

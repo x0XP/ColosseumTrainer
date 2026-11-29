@@ -27,6 +27,7 @@ import { OcellusSpotEffect } from "./OcellusSpotEffects";
 import { floorLayersAt, drawOcellusFloorMarkers, drawOcellusGround } from "./OcellusStone";
 import { drawNativeOverheadIcon, drawRiftChargeBar, drawNativeNpcHealth } from "./OcellusNpcHud";
 import { specialTellSpotId,fragmentVisibleAt } from "./OcellusVisualCues";
+import {OcellusCueClock} from "./OcellusCueClock";
 import { presentationAt, OCELLUS_DEATH_TICKS, OCELLUS_VICTORY_COUNTDOWN, OCELLUS_DEATH_EFFECTS, RIFT_CHARGE_TICKS, RIFT_DESPAWN_TICKS, RIFT_DETONATE_COUNTDOWN, riftBurstVisual, areaCueVolume } from "./OcellusPresentation";
 import type { Effect, FightStats, FrameResult, GamePrayer, Orb, Mark } from "./Phase4Simulation";
 import { appendOcellusGameMessage } from "./OcellusGameMessages";
@@ -357,6 +358,7 @@ export class OcellusPlayer extends Player {
 export class OcellusRegion extends Region {
   readonly ocellusMovementBeforeHazards = true;
   private sim = new Phase4Simulation(42);
+  private readonly cueClock=new OcellusCueClock();
   private movementFrame:PhaseFrame|null = null;
   private tickStartTile:Readonly<{tick:number;tile:Tile}>|null=null;
   private landingFrame:PhaseFrame|null = null;
@@ -430,6 +432,7 @@ export class OcellusRegion extends Region {
 
   override initialiseRegion() {
     this.sim = new Phase4Simulation(attemptSeed(this.fixedSeed));
+    this.cueClock?.reset();
     this.movementFrame=null;
     this.landingFrame=null;
     this.tickStartTile=null;
@@ -520,7 +523,7 @@ export class OcellusRegion extends Region {
         id: specialTellSpotId(style), channel: "ocellus-transition-tell",
       });
     }
-    for (const sound of presentation.sounds) this.playAreaSound(sound.id, sound.delayMs, areaCueVolume(sound.id));
+    for(const sound of presentation.sounds)this.cueClock.schedule(frame.frame.tick,sound.id,sound.delayMs,areaCueVolume(sound.id),this.player.location);
     if (frame.frame.tick === 5) this.boss.setOverheadText("End...");
     if (frame.frame.tick === 8 && this.boss.overheadText === "End...") {
       this.boss.overheadText = null;
@@ -529,14 +532,24 @@ export class OcellusRegion extends Region {
     // frame.tell is a training prompt in the sidebar, NOT native boss speech.
     // Keep only the recorded "End..." line as NPC overhead text.
     this.updateView(frame);
+    this.ocellusCueTick(0);
     if (this.player.currentStats.hitpoint <= 0) this.player.detectDeath();
   }
 
-  private playAreaSound(id: number, delayMs = 0, volume = 0.1) {
-    if (!this.player) return;
-    SoundCache.play(new Sound(cacheSound(id), volume, delayMs, {
-      location: this.player.location, range: 31, retain: 31,
-    }));
+  /** Called at world-tick publication and before each unpaused SDK draw. */
+  ocellusCueTick(percent:number):void {
+    if(!this.player||this.view.result||this.victoryTicksLeft!==null)return;
+    const tick=this.view.frame.tick;
+    for(const cue of this.cueClock.takeDue(tick,percent)){
+      SoundCache.play(new Sound(cacheSound(cue.id),cue.volume,0,{
+        location:{...cue.tile},range:31,retain:31,
+      }));
+      if(window.location.hostname==="127.0.0.1"&&window.location.search==="?ocellus-ci=1"){
+        type Sample={id:number;tick:number;due:number;phase:number};
+        const w=window as Window&{__ocellusServerCueTrace?:Sample[]};
+        (w.__ocellusServerCueTrace??=[]).push({id:cue.id,tick,due:cue.phase,phase:percent});
+      }
+    }
   }
 
   private addChat(text: string): void {
@@ -626,6 +639,7 @@ export class OcellusRegion extends Region {
     if (this.view.result) return;
     this.updateView();
     this.notify({ ...this.view, result });
+    this.cueClock.reset();
     this.world.stopTicking();
   }
   override onUnitDeath(unit: Unit) {
@@ -638,6 +652,7 @@ export class OcellusRegion extends Region {
       for (const id of OCELLUS_DEATH_EFFECTS) {
         unit.addSpotAnim({ id, channel: `ocellus-death-${id}` });
       }
+      this.cueClock.reset();
       this.victoryTicksLeft = OCELLUS_VICTORY_COUNTDOWN;
       this.updateView();
     } else if (unit instanceof OcellusRift) {
