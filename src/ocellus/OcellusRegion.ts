@@ -541,13 +541,18 @@ export class OcellusRegion extends Region {
     if(!this.player||this.view.result||this.victoryTicksLeft!==null)return;
     const tick=this.view.frame.tick;
     for(const cue of this.cueClock.takeDue(tick,percent)){
-      SoundCache.play(new Sound(cacheSound(cue.id),cue.volume,0,{
+      const ci=window.location.hostname==="127.0.0.1"&&window.location.search==="?ocellus-ci=1";
+      type Sample={id:number;tick:number;due:number;phase:number;starts:number;bufferFrames:number|null;context:string|null};
+      const w=window as Window&{__ocellusServerCueTrace?:Sample[];__ocellusSoundStarts?:unknown[]};
+      const before=ci?(w.__ocellusSoundStarts?.length??0):0;
+      const src=cacheSound(cue.id);
+      SoundCache.play(new Sound(src,cue.volume,0,{
         location:{...cue.tile},range:31,retain:31,
       }));
-      if(window.location.hostname==="127.0.0.1"&&window.location.search==="?ocellus-ci=1"){
-        type Sample={id:number;tick:number;due:number;phase:number};
-        const w=window as Window&{__ocellusServerCueTrace?:Sample[]};
-        (w.__ocellusServerCueTrace??=[]).push({id:cue.id,tick,due:cue.phase,phase:percent});
+      if(ci){
+        (w.__ocellusServerCueTrace??=[]).push({id:cue.id,tick,due:cue.phase,phase:percent,
+          starts:(w.__ocellusSoundStarts?.length??0)-before,
+          bufferFrames:SoundCache.cachedSounds[src]?.length??null,context:SoundCache.context?.state??null});
       }
     }
   }

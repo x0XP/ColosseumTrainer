@@ -61,7 +61,11 @@ function createTrainer() {
   // new random seed for each attempt, including resets.
   const ci = window.location.hostname === "127.0.0.1"
       && window.location.search === "?ocellus-ci=1";
-  const region = new OcellusRegion([OCELLUS_LOADOUT], ci ? 42 : undefined);
+  // Separate repeatable timing fixtures are opt-in on loopback only.
+  const timing=ci?(window as Window&{__ocellusTimingFixture?:{seed:number;tickMs:number}}).__ocellusTimingFixture:undefined;
+  const fixtureValid=!!timing&&Number.isInteger(timing.seed)&&[400,900].includes(timing.tickMs);
+  if(fixtureValid&&timing)Settings.tickMs=timing.tickMs;
+  const region = new OcellusRegion([OCELLUS_LOADOUT], ci ? (fixtureValid&&timing?timing.seed:42) : undefined);
   if (ci) {
     (window as Window & { __ocellusSmokeRegion?: OcellusRegion }).__ocellusSmokeRegion = region;
   }

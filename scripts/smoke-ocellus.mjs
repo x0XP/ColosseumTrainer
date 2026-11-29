@@ -1995,6 +1995,79 @@ try {
   const rasterSummary=verifySceneryRaster(orbitRasters,portraitRaster);
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-scenery-pixel-proof.json"),JSON.stringify({views:orbitRasters,portrait:portraitRaster,summary:rasterSummary},null,2)+"\n");
   console.log("Native scenery raster contribution verified: "+JSON.stringify(rasterSummary));
+  // Dedicated loopback-only encounters: both use seed 0 (melee first).
+  // They run the real browser world, not a hand-advanced simulator.
+  const speedProof=[];
+  for(const tickMs of [400,900]){
+    const injected=await call("Page.addScriptToEvaluateOnNewDocument",{source:"window.__ocellusTimingFixture="+JSON.stringify({seed:0,tickMs})+";"});
+    await call("Page.reload",{ignoreCache:false});
+    let sample,paused,afterPause,firstClock;
+    let pauseDone=false,unlocked=false;
+    for(let attempt=0;attempt<800;attempt++){
+      const observed=await call("Runtime.evaluate",{expression:`(() => {
+        const r=window.__ocellusSmokeRegion,c=window.__ocellusActorClockProof;
+        if(!r?.player||!c||c.tickMs!==${tickMs})return null;
+        // Only health is replenished, so every original mechanic still runs.
+        r.player.currentStats.hitpoint=99;
+        const f=r.getSnapshot().frame,w=r.world;
+        return {seed:r.sim.seed,tick:f.tick,stage:f.stage,paused:w.isPaused,
+          phase:w.tickPercent,worldClient:w.clientTickCounter,clock:{...c},
+          cues:window.__ocellusServerCueTrace??[],
+          explosions:(window.__ocellusExplosionFrames??[]).filter(s=>s.startedAt===17)};
+      })()`,returnByValue:true});
+      sample=observed.result?.value;
+      if(sample&&sample.seed!==0)throw Error("Timing fixture seed was not installed");
+      if(sample&&!unlocked){
+        // The normal pointer handler resumes the actual WebAudio context.
+        const point=await call("Runtime.evaluate",{expression:`(() => {
+          const c=document.querySelector(".ocellus-fight-status")?.getBoundingClientRect();
+          return c?{x:Math.max(1,c.x+4),y:Math.max(1,c.y+4)}:{x:8,y:8};
+        })()`,returnByValue:true});
+        const p=point.result?.value??{x:8,y:8};
+        await call("Input.dispatchMouseEvent",{type:"mousePressed",x:p.x,y:p.y,button:"left",clickCount:1});
+        await call("Input.dispatchMouseEvent",{type:"mouseReleased",x:p.x,y:p.y,button:"left",clickCount:1});
+        unlocked=true;
+      }
+      if(sample?.tick>=10&&sample.tick<=15&&!firstClock)firstClock=sample.clock;
+      if(sample?.tick>=16&&!pauseDone){
+        if(sample.tick>17)throw Error("Variable speed missed pause window");
+        const stopped=await call("Runtime.evaluate",{expression:`(() => {
+          const r=window.__ocellusSmokeRegion;r.world.stopTicking();
+          return {tick:r.getSnapshot().frame.tick,phase:r.world.tickPercent,clock:{...window.__ocellusActorClockProof},cues:(window.__ocellusServerCueTrace??[]).length};
+        })()`,returnByValue:true});
+        paused=stopped.result?.value;
+        await sleep(800);
+        const held=await call("Runtime.evaluate",{expression:`(() => {
+          const r=window.__ocellusSmokeRegion;
+          return {tick:r.getSnapshot().frame.tick,phase:r.world.tickPercent,clock:{...window.__ocellusActorClockProof},cues:(window.__ocellusServerCueTrace??[]).length};
+        })()`,returnByValue:true});
+        afterPause=held.result?.value;
+        if(JSON.stringify(paused)!==JSON.stringify(afterPause))throw Error("Encounter clock moved while paused: "+JSON.stringify({tickMs,paused,afterPause}));
+        await call("Runtime.evaluate",{expression:"window.__ocellusSmokeRegion.world.startTicking()",returnByValue:true});
+        pauseDone=true;
+      }
+      if(sample?.tick>=38||runtimeErrors.length)break;
+      await sleep(150);
+    }
+    await call("Page.removeScriptToEvaluateOnNewDocument",{identifier:injected.identifier});
+    if(!sample||sample.tick<38||!pauseDone||!firstClock||runtimeErrors.length)throw Error("Incomplete real variable-speed encounter: "+JSON.stringify({tickMs,sample,paused,errors:runtimeErrors.slice(-3)}));
+    const physical=sample.clock.physical-firstClock.physical,native=sample.clock.native-firstClock.native;
+    if(physical<=0||sample.clock.actors<1||Math.abs(native+sample.clock.remainder-firstClock.remainder-physical*600/tickMs)>1e-6)
+      throw Error("Actual viewport native clock differs from game rate: "+JSON.stringify({tickMs,firstClock,clock:sample.clock}));
+    const melee=[[32,12572],[37,12567]].map(([tick,id])=>{
+      const found=sample.cues.filter(c=>c.tick===tick&&c.id===id);
+      if(found.length!==1||found[0].due!==.1||found[0].phase<.1||found[0].phase>1||
+         found[0].context!=="running"||found[0].starts!==1||!(found[0].bufferFrames>0))
+        throw Error("Native melee audio did not actually start once on the expected tick: "+JSON.stringify({tickMs,tick,id,found}));
+      return found[0];
+    });
+    const warning=sample.explosions.some(s=>s.tick===17&&s.frame>=0&&s.frame<12);
+    const impact=sample.explosions.some(s=>s.tick===18&&s.frame>=12);
+    if(!warning||!impact)throw Error("Variable speed native explosion did not render both stages: "+JSON.stringify({tickMs,explosions:sample.explosions}));
+    speedProof.push({tickMs,physical,native,firstClock,finalClock:sample.clock,paused,afterPause,melee,warning,impact});
+    console.log("Real Ocellus variable-speed clock, pause and melee audio verified: "+JSON.stringify(speedProof[speedProof.length-1]));
+  }
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-variable-speed-timing.json"),JSON.stringify(speedProof,null,2)+"\n");
   const shaderErrors=consoleErrors.filter(e=>/THREE\.WebGLProgram: Shader Error|shader compilation failed|shader error|INVALID_OPERATION.*useProgram/i.test(e));
   if(shaderErrors.length)throw Error("WebGL shader regression: "+shaderErrors.join("\n"));
   console.log("Ocellus browser smoke check passed: 3D scene, native assets, first hit, void mark and boss death.");

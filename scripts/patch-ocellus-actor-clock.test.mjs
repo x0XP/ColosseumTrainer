@@ -37,6 +37,8 @@ test("patched actor loop is isolated from movement, camera and server fraction",
  assert.match(out,/actorClockStep\(this.ocellusActorRemainder,Settings.tickMs\)/);
  assert.match(out,/for\(let cycle=0;cycle<actorClock.whole;cycle\+\+\)/);
  assert.match(out,/this.ocellusActorRemainder=0;/);
+ assert.match(out,/__ocellusActorClockProof/);
+ assert.match(out,/this.ocellusNativeCycles\+=actorClock.whole/);
  assert.match(out,/this.clientCameraRotation.clientTick\(\)/);
  assert.match(out,/world.tickPercent,actorFraction/);
  assert.throws(()=>patchOcellusActorClock(out),/anchor changed/);
