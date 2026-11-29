@@ -58,6 +58,13 @@ export function orbDepartureCue(state:Pick<OcellusView,"frame"|"departingOrbs">,
     startedAt:state.frame.tick,durationCycles:30};
 }
 
+/** The ready fragment stays on its tile until the scheduled HP return.
+ * Both viewports use this predicate, including immediate maturity pickup. */
+export function fragmentVisibleAt(orb:OcellusView["orbs"][number],state:Pick<OcellusView,"frame"|"departingOrbs">):boolean{
+ return state.frame.tick<orb.expiresAt&&(!orb.picked||
+  (orb.claimAt===state.frame.tick&&!state.departingOrbs?.some(o=>o.void===orb.void&&o.createdAt===orb.createdAt)));
+}
+
 export function effectCue(state: Pick<OcellusView, "frame" | "orbs" | "marks" | "impactMark" | "departingOrbs">, layer: EffectLayer): VisualCue | null {
   if (layer === "explosion") {
     const mark = state.marks[0] ?? (state.frame.events.some(e=>e.kind==="explosion-hit") ? state.impactMark : null);
@@ -73,8 +80,7 @@ export function effectCue(state: Pick<OcellusView, "frame" | "orbs" | "marks" | 
       : null;
   }
   const voidKind = layer === "inner-orb" ? "inner" : "outer";
-  const orb = state.orbs.find((item) => item.void === voidKind && (!item.picked ||
-    (item.claimAt===state.frame.tick && !state.departingOrbs?.some(o=>o.void===voidKind))));
+  const orb = state.orbs.find(item=>item.void===voidKind&&fragmentVisibleAt(item,state));
   if (!orb) return null;
   const mature = state.frame.tick >= orb.maturesAt;
   return {

@@ -26,7 +26,7 @@ import type { HitsplatSlot } from "./OcellusHitsplatSlots";
 import { OcellusSpotEffect } from "./OcellusSpotEffects";
 import { floorLayersAt, drawOcellusFloorMarkers, drawOcellusGround } from "./OcellusStone";
 import { drawNativeOverheadIcon, drawRiftChargeBar, drawNativeNpcHealth } from "./OcellusNpcHud";
-import { specialTellSpotId } from "./OcellusVisualCues";
+import { specialTellSpotId,fragmentVisibleAt } from "./OcellusVisualCues";
 import { presentationAt, OCELLUS_DEATH_TICKS, OCELLUS_VICTORY_COUNTDOWN, OCELLUS_DEATH_EFFECTS, RIFT_CHARGE_TICKS, RIFT_DESPAWN_TICKS, RIFT_DETONATE_COUNTDOWN, riftBurstVisual, areaCueVolume } from "./OcellusPresentation";
 import type { Effect, FightStats, FrameResult, GamePrayer, Orb, Mark } from "./Phase4Simulation";
 import { appendOcellusGameMessage } from "./OcellusGameMessages";
@@ -90,7 +90,8 @@ class FloorTile extends Entity {
   override draw(_tickPercent: number, ctx: OffscreenCanvasRenderingContext2D, _offset = {x: 0,y: 0}, scale = 1) {
     const state=(this.region as OcellusRegion).getSnapshot();
     const marks=state.impactMark&&state.frame.events.some(e=>e.kind==="explosion-hit")?[...state.marks,state.impactMark]:state.marks;
-    const visual=floorLayersAt(this.location,state.frame,marks,state.orbs);
+    const visibleOrbs=state.orbs.filter(o=>fragmentVisibleAt(o,state)).map(o=>({tile:o.tile,picked:false}));
+    const visual=floorLayersAt(this.location,state.frame,marks,visibleOrbs);
     drawOcellusFloorMarkers(ctx,this.location,scale,visual);
   }
 }
@@ -259,6 +260,15 @@ export class OcellusBoss extends Mob {
 }
 
 export class OcellusRift extends Mob {
+  private burstAt:number|null=null;
+  markDetonation(tick:number):void {this.burstAt=tick;}
+  /** Killed rifts hide their charge immediately. The burst itself has one
+   * full-charge frame, even though the logical rift is no longer alive. */
+  chargeAgeAt(tick:number):number|null {
+    if(this.burstAt===tick)return RIFT_CHARGE_TICKS;
+    if(this.dying!==-1||this.currentStats.hitpoint<=0)return null;
+    return Math.max(0,tick-this.spawnedAt);
+  }
   constructor(region: Region, at: Tile, readonly riftId: number, readonly spawnedAt: number) {
     super(region, at);
   }
@@ -291,9 +301,8 @@ export class OcellusRift extends Mob {
     drawNativeNpcHealth(context,this.healthBarWidth,verticalOffset,this.currentStats.hitpoint,this.stats.hitpoint,this.healthScale);
     // Game rift charge bar: dark olive backing, yellow charge below green HP.
     const width = this.healthBarWidth;
-    const elapsed = (this.region as OcellusRegion).getSnapshot().frame.tick - this.spawnedAt;
-    if(this.dying===-1&&this.currentStats.hitpoint>0)
-      drawRiftChargeBar(context,width,verticalOffset,elapsed,RIFT_CHARGE_TICKS);
+    const elapsed=this.chargeAgeAt((this.region as OcellusRegion).getSnapshot().frame.tick);
+    if(elapsed!==null)drawRiftChargeBar(context,width,verticalOffset,elapsed,RIFT_CHARGE_TICKS);
   }
   override get deathAnimationLength() { return RIFT_DESPAWN_TICKS; }
   get attackSpeed() { return 0; }
@@ -583,6 +592,7 @@ export class OcellusRegion extends Region {
         if (rift) {
           this.riftMobs.delete(effect.id);
           // Detonate animation is two ticks: don't remove the NPC before it renders.
+          rift.markDetonation(this.sim.current().tick);
           rift.playAnimation(OCELLUS_ASSETS.npcs.voidRift.animations.detonate);
           // attackStep decrements this on the burst tick; three countdown
           // steps leave the original two-tick detonation visible.

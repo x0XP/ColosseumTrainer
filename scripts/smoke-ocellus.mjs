@@ -1307,6 +1307,23 @@ try {
   // sequence metadata. The WebAudio trace verifies that the 4-tick native
   // landing 14865 reaches its embedded frame sounds before the transition
   // animation 14844 starts, on BOTH the first and second void clear.
+  // The original smoke encounter reaches tick 99, so verify every pulse in
+  // both complete first-cycle series before the later isolated reload.
+  const allExplosionFrames=(await call("Runtime.evaluate",{expression:"window.__ocellusExplosionFrames??[]",returnByValue:true})).result?.value??[];
+  const fullSeriesStarts=EXPLOSION_FRAME_LENGTHS.map((_,i)=>EXPLOSION_FRAME_LENGTHS.slice(0,i).reduce((a,b)=>a+b,0));
+  const firstCycleMarks=[17,19,21,23,25,27,48,50,52,54,56,58];
+  const pulseProof=firstCycleMarks.map(mark=>{
+    const samples=allExplosionFrames.filter(s=>s.startedAt===mark&&s.frame>=0);
+    for(const s of samples){
+      const expected=fullSeriesStarts.reduce((frame,start,i)=>s.age*50+1e-9>=start?i:frame,0);
+      if(s.frame!==expected||Math.abs(s.age-(s.tick-mark+s.progress)*.6)>.001||s.tick<mark||s.tick>mark+1)
+        throw Error("Native explosion frame clock differs from recorded schedule: "+JSON.stringify({mark,s,expected}));
+    }
+    return {mark,warning:samples.filter(s=>s.tick===mark&&s.frame<12).length,impact:samples.filter(s=>s.tick===mark+1&&s.frame>=12).length};
+  });
+  if(pulseProof.some(p=>p.warning===0||p.impact===0))throw Error("A complete explosion pulse was not rendered: "+JSON.stringify(pulseProof));
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-complete-explosion-timing.json"),JSON.stringify(pulseProof,null,2)+"\n");
+  console.log("All twelve native explosion pulses rendered on their mark and impact ticks: "+JSON.stringify(pulseProof));
   const bossTraceResult = await call("Runtime.evaluate", {
     expression: `JSON.stringify({
       actions: window.__ocellusBossAnimationProbe?.actions ?? [],

@@ -147,3 +147,18 @@ test("mature fragment reuses the same instance over multiple native loop boundar
  expect(nativeEffectInstance(departure,nativeEffectPlaybackAt(departure,26,.5))).toMatchObject({elapsed:.3,loop:false});
  expect(nativeEffectInstance(departure,nativeEffectPlaybackAt(departure,27,0))).toBeNull();
 });
+
+import {fragmentVisibleAt} from "../OcellusVisualCues";
+test("ready fragment visibility is shared by both views and follows the recovery tick",()=>{
+ const claimed={...orb,picked:true,claimAt:25};
+ const claim={...view(25,[claimed]),departingOrbs:[]};
+ expect(fragmentVisibleAt(claimed,claim)).toBe(true);
+ expect(effectCue(claim,"inner-orb")?.spotAnim).toBe(4310);
+ const recovered={...view(26,[]),departingOrbs:[claimed]};
+ expect(fragmentVisibleAt(claimed,recovered)).toBe(false);
+ expect(orbDepartureCue(recovered,"inner-orb")?.startedAt).toBe(26);
+ const immediate={...orb,picked:true,claimAt:24};
+ const maturity={...view(24,[immediate]),departingOrbs:[immediate]};
+ expect(fragmentVisibleAt(immediate,maturity)).toBe(false);
+ expect(fragmentVisibleAt(orb,view(36,[orb]))).toBe(false);
+});

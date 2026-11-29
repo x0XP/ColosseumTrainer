@@ -74,3 +74,14 @@ test("partly charged and slightly damaged bars never incorrectly display a full 
  drawRiftChargeBar(canvas,30,0,30,30);
  expect(ctx.fillRect.mock.calls).toEqual([[-15,0,30,5],[-15,0,30,5],[-15,5,30,5],[-15,5,30,5]]);
 });
+
+import {OcellusRift} from "../OcellusRegion";
+test("rift charge reaches full only on detonation, and a killed rift hides its bar",()=>{
+ const r=Object.create(OcellusRift.prototype);
+ r.spawnedAt=67;r.dying=-1;r.currentStats={hitpoint:44};r.burstAt=null;
+ expect(r.chargeAgeAt(67)).toBe(0);expect(r.chargeAgeAt(82)).toBe(15);expect(r.chargeAgeAt(96)).toBe(29);
+ r.markDetonation(97);r.dying=2;
+ expect(r.chargeAgeAt(97)).toBe(30);expect(r.chargeAgeAt(98)).toBeNull();
+ r.burstAt=null;r.currentStats.hitpoint=0;r.dying=1;
+ expect(r.chargeAgeAt(71)).toBeNull();
+});
