@@ -21,9 +21,12 @@ test("all recorded L6 boss animation transitions match the trainer for five obse
   expect(observed).toEqual(offsets);
  }
 });
-test("L6 personal marks and warning graphics retain exact cadence across four complete cycles",()=>{
- const marks=[9,11,13,15,17,19,40,42,44,46,48,50,69,71,73,75,77,79,100,102,104,106,108,110,129,131,133,135,137,139,160,162,164,166,168,170,189,191,193,195,197,199,220,222,224,226,228,230];
+test("recorded L6 personal marks and predicted repeats retain exact cadence across four cycles",()=>{
+ const observedMarks=[9,11,13,15,17,19,40,42,44,46,48,50,69,71,73,75,77,79,100,102,104,106,108,110,129,131,133,135,137,139];
+ const laterPredicted=[160,162,164,166,168,170,189,191,193,195,197,199,220,222,224,226,228,230];
+ const marks=[...observedMarks,...laterPredicted];
  const ticks=Array.from({length:240},(_,s)=>s);
+ expect(ticks.filter(s=>s<=139&&stageAt(rise+s).events.some(e=>e.kind==="explosion-mark"))).toEqual(observedMarks);
  expect(ticks.filter(s=>stageAt(rise+s).events.some(e=>e.kind==="explosion-mark"))).toEqual(marks);
  expect(ticks.filter(s=>stageAt(rise+s).events.some(e=>e.kind==="explosion-hit"))).toEqual(marks.map(s=>s+1));
  expect(ticks.filter(s=>presentationAt(stageAt(rise+s),42).playerSpotAnims.includes(4340))).toEqual([6,37,66,97,126,157,186,217]);
