@@ -46,10 +46,49 @@ export function patchScytheTargets(source){
     });
 `+source.slice(j);
 }
+
+/** Toxic Siphon must not erase an above-base lifeforce balance. Preserve
+ * the raw-roll heal amount and launch timing; use the SDK's existing
+ * normal heal cap (which does not lower above-base HP). */
+export function patchBlowpipeHealing(source){
+ return replaceOnce(source,`    from.currentStats.hitpoint += healAttackerBy;
+    from.currentStats.hitpoint = Math.min(from.currentStats.hitpoint, from.stats.hitpoint);`,
+ `    if(didAttack&&healAttackerBy>0)from.restoreHitpoints(healAttackerBy);`);
+}
+export function verifyBlowpipeHealing(){
+ const fixture=`function heal(from,damageRoll,didAttack){
+    const healAttackerBy = Math.floor(damageRoll / 2);
+    from.currentStats.hitpoint += healAttackerBy;
+    from.currentStats.hitpoint = Math.min(from.currentStats.hitpoint, from.stats.hitpoint);
+    return didAttack;
+ }`;
+ const heal=new Function(patchBlowpipeHealing(fixture)+"\nreturn heal;")();
+ const cases=[
+  [50,40,true,70,1],[90,40,true,99,1],[130,40,true,130,1],
+  [130,0,true,130,0],[130,-1,false,130,0],[50,40,false,50,0],
+  [99,40,true,99,1],[50,41,true,70,1],
+ ];
+ for(const [hp,roll,ok,expected,calls] of cases){
+  let n=0;
+  const from={currentStats:{hitpoint:hp},stats:{hitpoint:99},restoreHitpoints(amount){
+   n++;if(this.currentStats.hitpoint<this.stats.hitpoint)
+    this.currentStats.hitpoint=Math.min(this.currentStats.hitpoint+amount,this.stats.hitpoint);
+  }};
+  if(heal(from,roll,ok)!==ok||from.currentStats.hitpoint!==expected||n!==calls)
+   throw Error("Blowpipe heal fixture failed: "+JSON.stringify([hp,roll,ok]));
+ }
+ return cases.length;
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const dir=process.argv[2];if(!dir)throw Error("Expected pinned SDK weapon directory");
  for(const weapon of ["TwistedBow","Blowpipe","ScytheOfVitur"]){
   const path=dir+"/"+weapon+".ts",source=readFileSync(path,"utf8");
-  writeFileSync(path,weapon==="ScytheOfVitur"?patchScytheTargets(source):patchRangedSpeed(source,weapon));
+  let patched=weapon==="ScytheOfVitur"?patchScytheTargets(source):patchRangedSpeed(source,weapon);
+  if(weapon==="Blowpipe"){
+   patched=patchBlowpipeHealing(patched);
+   console.log("Ocellus Blowpipe heal fixture: "+verifyBlowpipeHealing()+" checks passed");
+  }
+  writeFileSync(path,patched);
  }
 }
