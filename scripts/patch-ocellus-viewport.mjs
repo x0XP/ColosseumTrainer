@@ -80,7 +80,7 @@ import { preloadAnimationFrameSounds } from "./rendering/AnimationFrameSounds";`
           actors:number; calls:number; triangles:number; abyss:string|null;
           finiteAbyss:boolean; innerVoid:boolean; outerVoid:boolean;
           rims:Array<{name:string;vertices:number;channels:number;colour:string;alphaEdge:number;alphaFade:number;normalBlend:boolean;depthWrite:boolean}>;
-          scenery:Array<{name:string;vertices:number;triangles:number;colourVertices:number;finite:boolean;visible:boolean;indexCount:number;bufferBytes:number}>;
+          scenery:Array<{name:string;vertices:number;triangles:number;colourVertices:number;finite:boolean;visible:boolean;indexCount:number;indexBytes:number;lipVertices:number;bufferBytes:number}>;
           nativeRockPrograms:Array<{name:string;linked:boolean}>;
           groundTextures:Array<{name:string;anisotropy:number;appliedAnisotropy:number;maxAnisotropy:number;magFilter:number;minFilter:number;colourSpace:string;width:number;height:number}>;
           camera:{focusX:number;focusY:number;targetX:number|null;targetY:number|null;yaw:number;pitch:number;distance:number;canvasWidth:number;canvasHeight:number;projection:{fov:number;near:number;far:number;scalePixels:number;focalPixel:{x:number;y:number};playerPixel:{x:number;y:number}|null;playerRoot:{x:number;y:number;z:number}|null;floorPick:{x:number;y:number}|null;floorTile:{x:number;y:number}|null}};
@@ -95,9 +95,9 @@ import { preloadAnimationFrameSounds } from "./rendering/AnimationFrameSounds";`
         const scenery=["ocellus-native-backdrop","ocellus-native-surrounding","ocellus-native-rock-foundation","ocellus-native-curb","ocellus-native-stone-floor","ocellus-native-flat-floor","ocellus-recessed-cliff-backing"].flatMap(name=>{
           const mesh=this.scene.getObjectByName(name) as THREE.Mesh|undefined;
           if(!mesh)return [];
-          const p=mesh.geometry.getAttribute("position"),c=mesh.geometry.getAttribute("color"),index=mesh.geometry.getIndex();
-          const finite=!!p&&p.array.every(Number.isFinite)&&(!c||c.array.every(Number.isFinite));
-          return [{name,vertices:p?.count??0,triangles:(index?.count??p?.count??0)/3,colourVertices:c?.count??0,finite,visible:mesh.visible,side:(mesh.material as THREE.Material).side,indexCount:index?.count??0,bufferBytes:(p?.array.byteLength??0)+(c?.array.byteLength??0)+(index?.array.byteLength??0)}];
+          const p=mesh.geometry.getAttribute("position"),c=mesh.geometry.getAttribute("color"),lip=mesh.geometry.getAttribute("lipDistance"),index=mesh.geometry.getIndex();
+          const finite=!!p&&p.array.every(Number.isFinite)&&(!c||c.array.every(Number.isFinite))&&(!lip||lip.array.every(Number.isFinite));
+          return [{name,vertices:p?.count??0,triangles:(index?.count??p?.count??0)/3,colourVertices:c?.count??0,finite,visible:mesh.visible,side:(mesh.material as THREE.Material).side,indexCount:index?.count??0,indexBytes:index?.array.BYTES_PER_ELEMENT??0,lipVertices:lip?.count??0,bufferBytes:(p?.array.byteLength??0)+(c?.array.byteLength??0)+(lip?.array.byteLength??0)+(index?.array.byteLength??0)}];
         });
         const groundTextures=["ocellus-native-stone-floor","ocellus-inner-void"].flatMap(name=>{
           const node=this.scene.getObjectByName(name);
