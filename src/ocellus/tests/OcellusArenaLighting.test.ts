@@ -104,3 +104,22 @@ test("negative native ground height never generates the GLSL decrement operator"
  expect(nativeRockHeightAssignment(-.49)).not.toContain("--");
  expect(()=>nativeRockHeightAssignment(NaN)).toThrow("Invalid native rock ground height");
 });
+
+import {bossDeathShadow} from "../OcellusArenaLighting";
+import {displayedBossOverhead,OCELLUS_DEATH_CYCLES} from "../OcellusPresentation";
+import {stageAt} from "../Phase4Rules";
+test("boss contact shadow survives the death pose then fades before native removal",()=>{
+ expect(bossDeathShadow(0,OCELLUS_DEATH_CYCLES)).toBe(1);
+ expect(bossDeathShadow(10,OCELLUS_DEATH_CYCLES)).toBe(1);
+ expect(bossDeathShadow(12,OCELLUS_DEATH_CYCLES)).toBeGreaterThan(0);
+ expect(bossDeathShadow(12,OCELLUS_DEATH_CYCLES)).toBeLessThan(1);
+ expect(bossDeathShadow(15,OCELLUS_DEATH_CYCLES)).toBe(0);
+ expect(bossDeathShadow(NaN,OCELLUS_DEATH_CYCLES)).toBe(0);
+ expect(bossDeathShadow(5,0)).toBe(0);
+});
+test("sidebar prayer is cleared immediately when the boss reaches zero HP",()=>{
+ const frame=stageAt(47);
+ expect(displayedBossOverhead(frame,1)).toBe("Deflect Range");
+ expect(displayedBossOverhead(frame,0)).toBe("None");
+ expect(frame.tick).toBe(47);
+});
