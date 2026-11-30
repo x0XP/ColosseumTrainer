@@ -128,9 +128,32 @@ export function patchMagicDefence(source){
     return (9 + to.currentStats.magic * prayerMultiplier) * (to.bonuses.defence.magic + 64);`);
 }
 
+
+/** Magic damage prayers are additive after equipment-specific multipliers,
+ * so the Shadow passive never triples a prayer boost. */
+export function magicPrayerDamagePercent(name){
+ switch(name){case "Mystic Lore":return 1;case "Mystic Might":return 2;case "Augury":return 4;default:return 0;}
+}
+export function patchMagicOffence(source){
+ source=replaceOnce(source,'} else if (magicPrayer.name === "Augury") {\n        prayerMultiplier = 1.2;', '} else if (magicPrayer.name === "Augury") {\n        prayerMultiplier = 1.25;');
+ const fn=magicPrayerDamagePercent.toString().replace("name)","name:string|undefined)");
+ source=replaceOnce(source,"export class MagicWeapon extends Weapon {",fn+"\n\nexport class MagicWeapon extends Weapon {");
+ return replaceOnce(source,"    return Math.floor(this._baseSpellDamage(from, to, bonuses) * this._magicDamageBonusMultiplier(from, to, bonuses));",`    const base=this._baseSpellDamage(from,to,bonuses);
+    const gear=this._magicDamageBonusMultiplier(from,to,bonuses);
+    if(from.type!==UnitTypes.PLAYER)return Math.floor(base*gear);
+    const prayer=magicPrayerDamagePercent(bonuses.effectivePrayers?.magic?.name);
+    // Equipment Magic damage uses tenths of a percent. Avoid binary
+    // floating-point truncation at integral max-hit boundaries.
+    return Math.floor(base*(Math.round(gear*1000)+prayer*10)/1000);`);
+}
+export function patchShadowCap(source){
+ return replaceOnce(source,"return (from.bonuses.other.magicDamage - 1.0) * TUMEKEN_MULTIPLIER + 1.0;",
+ "return Math.min(2,(from.bonuses.other.magicDamage-1)*TUMEKEN_MULTIPLIER+1);");
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const root=process.argv[2];if(!root)throw Error("Expected pinned SDK root");
- for(const [name,fn] of [["src/sdk/gear/Weapon.ts",s=>patchPrayerDefenceHelper(patchDefenderStyle(patchWeaponMath(s)))],["src/sdk/weapons/MeleeWeapon.ts",patchMeleeDefence],["src/sdk/weapons/MagicWeapon.ts",patchMagicDefence],["src/sdk/weapons/RangedWeapon.ts",s=>patchRangedDefence(patchRangedMath(s))],["src/content/weapons/TwistedBow.ts",patchTwistedBowMath]]){
+ for(const [name,fn] of [["src/sdk/gear/Weapon.ts",s=>patchPrayerDefenceHelper(patchDefenderStyle(patchWeaponMath(s)))],["src/sdk/weapons/MeleeWeapon.ts",patchMeleeDefence],["src/sdk/weapons/MagicWeapon.ts",s=>patchMagicOffence(patchMagicDefence(s))],["src/sdk/weapons/RangedWeapon.ts",s=>patchRangedDefence(patchRangedMath(s))],["src/content/weapons/TwistedBow.ts",patchTwistedBowMath],["src/content/weapons/TumekensShadow.ts",patchShadowCap]]){
   const path=root+"/"+name;
   writeFileSync(path,fn(readFileSync(path,"utf8")));
  }
