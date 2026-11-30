@@ -1135,7 +1135,13 @@ try {
             bounds.center.toArray().every((v,i)=>Math.abs(v-centres[0].centre[i])<1e-5)};
       }),
       glow:(()=>{const g=region.entities.map(e=>e.cachedModel?.root?.getObjectByName?.("ocellus-native-censer-glow")).find(Boolean);
-        return g?{position:g.position.toArray(),visible:g.visible}:null;})(),
+        const model=region.entities.find(e=>e.cachedModel?.reference?.modelId===62739)?.cachedModel;
+        const centres=model?.pool?.ocellusFlameCentres,point=centres?.[model.currentFrame];
+        if(!g||!point)return null;
+        return {position:g.position.toArray(),visible:g.visible,frame:model.currentFrame,
+          centreCount:centres.length,distinctCentres:new Set(centres.map(c=>JSON.stringify(c))).size,
+          expected:[8.5-point.z*model.pool.scaleX,.01+point.y*model.pool.scaleY,7.5+point.x*model.pool.scaleX]};
+      })(),
       sceneryPasses:region.entities.flatMap(entity=>{
         const m=entity.cachedModel,id=m?.reference?.modelId;
         if(![62440,62357,62739,62508].includes(id)||!m?.pool?.frames?.length)return [];
@@ -1145,7 +1151,8 @@ try {
   })()`,returnByValue:true});
   const fragmentStart=fragmentAtStart.result?.value;
   const glow=fragmentStart?.glow;
-  if(!glow?.visible||glow.position?.length!==3||glow.position.some((v,i)=>Math.abs(v-[8.5078125,2.213125,7.5][i])>1e-6))
+  if(!glow?.visible||glow.centreCount!==64||glow.distinctCentres<2||!Number.isInteger(glow.frame)||glow.frame<0||
+    glow.position?.length!==3||glow.expected?.length!==3||glow.position.some((v,i)=>Math.abs(v-glow.expected[i])>1e-6))
     throw Error("Native censer glow failed recovered flame placement: "+JSON.stringify(glow));
   if(!fragmentStart||!fragmentStart.loop||fragmentStart.slot<0||!Number.isFinite(fragmentStart.elapsed)||fragmentStart.elapsed<.64||!fragmentStart.drawCounts?.length||fragmentStart.drawCounts.some(n=>n!==fragmentStart.expectedCount)||fragmentStart.normalAttributes!==0||!fragmentStart.warmClaim)throw Error("Native outer fragment continuous loop not active: "+JSON.stringify(fragmentStart));
   const validPass=p=>Number.isInteger(p.triangles)&&p.triangles>0&&p.depthWrite===!p.transparent;
