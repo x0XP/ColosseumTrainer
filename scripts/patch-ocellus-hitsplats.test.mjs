@@ -40,3 +40,9 @@ test("3D health bars and hitsplats remain upright regardless of 2D map rotation"
  assert.ok(out.includes("context.drawImage(icon,0,0)"));
  assert.throws(()=>patchOcellusUprightHud(out),/anchor changed/);
 });
+
+ test("suppressed hits never consume the four visible hitsplat slots",()=>{
+ const hidden=hit(),a=hit(),b=hit(),c=hit(),d=hit(),e=hit();
+ const result=[];render().call({incomingProjectiles:[hidden,a,b,c,d,e],drawHitsplat:p=>p!==hidden},p=>result.push(p));
+ assert.deepEqual(result,[a,b,c,d]);assert.equal(hidden.offsetY,0);assert.equal(e.offsetY,0);
+ });
