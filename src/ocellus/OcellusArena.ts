@@ -16,7 +16,7 @@ import { effectCue, orbDepartureCue, nativeEffectPlaybackAt } from "./OcellusVis
 import type { EffectLayer } from "./OcellusVisualCues";
 import { cliffBoundarySegments, insetCliffBoundary, voidSurfaceTriangles, voidRimVertices, nativeVoidUv, stoneSurfaceTriangles, voidRimSegments } from "./OcellusArenaTopology";
 import { loadBackdrop, loadArenaJson, loadArenaImage, loadArenaShadowPositions } from "./OcellusArenaAssets";
-import {NATIVE_FOUNDATION_TOP_Y,NATIVE_FOUNDATION_MIN_Y,NATIVE_SCENERY_MAX_Y,ARENA_ABYSS_RGB,cliffBackingDepthProfile,cliffVisibility,nativeCliffSampler,nativeCliffSection,nativeBackingPoint,NATIVE_CLIFF_FADE_END,CLIFF_BOTTOM_Y,indexNativeStone,createNativeStoneCache} from "./OcellusNativeMesh";
+import {NATIVE_FOUNDATION_TOP_Y,NATIVE_FOUNDATION_MIN_Y,NATIVE_SCENERY_MAX_Y,ARENA_ABYSS_RGB,cliffBackingDepthProfile,cliffVisibility,nativeCliffSampler,nativeCliffSection,nativeBackingPoint,NATIVE_CLIFF_FADE_END,CLIFF_BOTTOM_Y,indexNativeStone,createNativeStoneCache,createNativeBackingCache} from "./OcellusNativeMesh";
 import { fixtureHeight, fixtureRotation, OCELLUS_CENSER_FIXTURES, nativeSceneryAge, censerGlowAnchor } from "./OcellusNativeScenery";
 import { VOID_RIM_COLOR, VOID_RIM_DEPTH } from "./OcellusStone";
 import type { NativeFixture,CenserPoint } from "./OcellusNativeScenery";
@@ -83,7 +83,10 @@ function stoneFloorMesh(texture: THREE.Texture): THREE.Mesh {
  * so it cannot obscure game-cache NPCs, floor effects or walkable tiles.
  * It does not reproduce the missing 16472 room archive or affect collision.
  */
-function cliffMesh(inset: number, backingTiles: readonly Tile[], sample: (x:number,z:number,y:number)=>number,nativePositions:readonly number[]): THREE.Mesh {
+const preparedCliffBacking=createNativeBackingCache();
+function cliffMesh(inset: number, backingTiles: readonly Tile[],nativePositions:readonly number[],nativeColours:readonly number[]): THREE.Mesh {
+  const backing=preparedCliffBacking(nativePositions,inset,()=>{
+  const sample=nativeCliffSampler(nativePositions,nativeColours);
   const points: Vertex[]=[];
   const colours:number[]=[];
   const profile=cliffBackingDepthProfile(inset),abyss=new THREE.Color(ARENA_ABYSS_RGB);
@@ -119,8 +122,11 @@ function cliffMesh(inset: number, backingTiles: readonly Tile[], sample: (x:numb
       append(a,ca);append(b,cb);append(c,cc);append(a,ca);append(c,cc);append(d,cd);
     }
   }
-  const geo=geometry(points);
-  geo.setAttribute("color",new THREE.Float32BufferAttribute(colours,3));
+  return {positions:new Float32Array(points.flatMap(p=>[...p])),colours:new Float32Array(colours)};
+  });
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.BufferAttribute(backing.positions,3));
+  geo.setAttribute("color",new THREE.BufferAttribute(backing.colours,3));
   const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide}));
   mesh.name="ocellus-recessed-cliff-backing";
   return mesh;
@@ -212,7 +218,7 @@ function nativeRockDepth(shader:{vertexShader:string;fragmentShader:string}){
  diffuseColor.rgb*=rockVisibility;`);
 }
 
-async function loadNativeFoundation(lights:ArenaLightUniforms): Promise<{ mesh: THREE.Mesh; backingTiles: readonly Tile[]; sample:(x:number,z:number,y:number)=>number; nativePositions:readonly number[] }> {
+async function loadNativeFoundation(lights:ArenaLightUniforms): Promise<{ mesh: THREE.Mesh; backingTiles: readonly Tile[]; nativeColours:readonly number[]; nativePositions:readonly number[] }> {
   const data = await loadArenaJson("ocellus-native-foundation.json");
   // The shared asset loader has already checked source IDs and all vertices.
   if(!data.backingTiles)throw new Error("Missing native cliff backing footprint");
@@ -253,7 +259,7 @@ async function loadNativeFoundation(lights:ArenaLightUniforms): Promise<{ mesh: 
   material.customProgramCacheKey=()=>"ocellus-native-foundation-depth-v8";
   const mesh = new THREE.Mesh(geo,material);
   mesh.name = "ocellus-native-rock-foundation";
-  return { mesh, backingTiles: data.backingTiles, sample:nativeCliffSampler(data.positions,data.vertexColors),nativePositions:data.positions };
+  return { mesh, backingTiles: data.backingTiles, nativeColours:data.vertexColors,nativePositions:data.positions };
 }
 
 /** Original clipped curb faces. Heights are in the same cache coordinate
@@ -571,9 +577,9 @@ class ArenaModel implements Model {
     // Keep the recovered exterior objects in the cache audit assets only.
     // Matched production captures showed an unverified staircase/rock
     // projection intruding beside the surviving Phase 4 quadrant.
-    this.foundationReady = loadNativeFoundation(this.lights).then(({ mesh, backingTiles, sample,nativePositions }) => {
+    this.foundationReady = loadNativeFoundation(this.lights).then(({ mesh, backingTiles, nativeColours,nativePositions }) => {
       if (this.destroyed) { mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); return; }
-      this.root.add(cliffMesh(0.20, backingTiles, sample,nativePositions), mesh);
+      this.root.add(cliffMesh(0.20, backingTiles,nativePositions,nativeColours), mesh);
     });
   }
 
