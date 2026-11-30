@@ -409,3 +409,34 @@ test("bounded native floor and scenery pools preserve all unrelated and smaller 
  assert.match(result,/index < pool!\.capacity; index\+\+/);
  assert.throws(()=>patchOcellusNativePoolCapacity(""),/anchor changed/);
 });
+
+import {nativeMatrixChanged,patchOcellusNativeMatrixUploads} from "./patch-ocellus-instanced-frames.mjs";
+test("native static matrix uploads skip only identical float32 transforms in the same frame",()=>{
+ const fixture=`const nativeSortMatrix=new THREE.Matrix4();
+            if(nativeAlphaPass&&pass.material.transparent)instance.userData.ocellusNativeTransparentBounds=true;
+    if (this.currentFrame !== frame) {
+      mesh.setMatrixAt(this.slot, placed);
+      mesh.instanceMatrix.needsUpdate = true;
+      refreshNativeTransparentBounds(mesh,bucket.active);`;
+ const patched=patchOcellusNativeMatrixUploads(fixture);
+ const source=Array.from({length:16},(_,i)=>(i+.123456789)/3),array=new Float32Array(48);
+ array.set(source,16);
+ assert.equal(nativeMatrixChanged(array,1,source),false);
+ assert.equal(nativeMatrixChanged(array,0,source),true);
+ assert.equal(nativeMatrixChanged(array,2,source),true);
+ const moved=source.slice();moved[12]+=.1;
+ assert.equal(nativeMatrixChanged(array,1,moved),true);
+ const same=source.slice();same[12]+=1e-12;
+ assert.equal(nativeMatrixChanged(array,1,same),false);
+ const code=patched.slice(patched.indexOf("      if(changedFrame||"));
+ const present=new Function("changedFrame","mesh","placed","bucket","nativeMatrixChanged","refreshNativeTransparentBounds",code);
+ let updates=0,bounds=0;
+ const mesh={userData:{ocellusNativeStableMatrix:true},instanceMatrix:{array,needsUpdate:false},setMatrixAt(slot,mat){updates++;array.set(mat.elements,slot*16);}};
+ const bucket={active:new Set([1])},actor={slot:1},refresh=()=>bounds++;
+ const show=(changed,elements)=>present.call(actor,changed,mesh,{elements},bucket,nativeMatrixChanged,refresh);
+ show(false,source);assert.deepEqual([updates,bounds],[0,0]);
+ show(true,source);assert.deepEqual([updates,bounds],[1,1]);
+ show(false,moved);assert.deepEqual([updates,bounds],[2,2]);
+ mesh.userData.ocellusNativeStableMatrix=false;show(false,moved);assert.deepEqual([updates,bounds],[3,3]);
+ assert.throws(()=>patchOcellusNativeMatrixUploads(""),/anchor changed/);
+});
