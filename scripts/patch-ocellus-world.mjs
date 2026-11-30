@@ -59,11 +59,22 @@ export function patchOcellusAttemptReset(source){
     }`);
 }
 
+
+/** Refresh the existing idle timeout on actual XP, not merely startup.
+ * Do not change its duration or the XP amounts. */
+export function patchOcellusXpOverlay(source){
+ const anchor="      this.lastDropSkill = drop.skill;";
+ if(source.split(anchor).length!==2)throw Error("Pinned XP overlay anchor changed");
+ return source.replace(anchor,anchor+"\n      this.startupTimeout();");
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const path=process.argv[2];
  if(!path)throw Error("Expected pinned SDK World.ts");
  writeFileSync(path,patchOcellusCueClock(patchOcellusWorld(readFileSync(path,"utf8"))));
  const regionPath=path.slice(0,path.lastIndexOf("/"))+"/Region.ts";
  writeFileSync(regionPath,patchOcellusAttemptReset(readFileSync(regionPath,"utf8")));
+ const xpPath=path.slice(0,path.lastIndexOf("/"))+"/XpDropController.ts";
+ writeFileSync(xpPath,patchOcellusXpOverlay(readFileSync(xpPath,"utf8")));
  console.log("Ocellus world: resolve movement before tile hazards; retain hit queue order");
 }
