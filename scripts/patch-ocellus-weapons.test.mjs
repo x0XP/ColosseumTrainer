@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {patchRangedSpeed,patchScytheTargets} from "./patch-ocellus-weapons.mjs";
+import {patchRangedSpeed,patchScytheTargets,patchRangedStyleBonus,patchScytheStyleBonus} from "./patch-ocellus-weapons.mjs";
 
 for(const [weapon,slow] of [["TwistedBow",6],["Blowpipe",3]]){
  test(weapon+" accurate/longrange use base speed, rapid is one tick faster",()=>{
@@ -48,4 +48,30 @@ test("large primary gets exactly size-capped independent hits; no diversion to r
 });
 test("failed primary attack does not create extra projectiles",()=>{
  assert.deepEqual(simulate(primary,[left,right],false),{result:false,hits:[["primary",1]]});
+});
+
+test("ranged attack style bonus is set for normal and special attacks and never leaks",()=>{
+ const source='import { AttackStylesController } from "../AttackStylesController";\nexport class RangedWeapon extends Weapon {\n}';
+ const body=patchRangedStyleBonus(source).split("\n").slice(1).join("\n").replace("export class","class").replace("override attack","attack").replaceAll(":Unit","").replace(":AttackBonuses","").replace(":ProjectileOptions","").replace("):boolean",")");
+ const W=new Function("Weapon","UnitTypes","AttackStyle",body+"\nreturn RangedWeapon;")(class {attack(from,to,bonuses,options){return {bonuses,options};}},{PLAYER:1,MOB:2},{ACCURATE:"accurate"});
+ const w=new W();w.attackStyle=()=>w.style;
+ const input={isSpecialAttack:true,overallMultiplier:1.5,isAccurate:true};const options={reduceDelay:-1};
+ for(const [style,expected] of [["accurate",true],["rapid",false],["longrange",false]]){
+  w.style=style;const hit=w.attack({type:1},{},input,options);
+  assert.equal(hit.bonuses.isAccurate,expected);assert.equal(hit.bonuses.isSpecialAttack,true);
+  assert.equal(hit.bonuses.overallMultiplier,1.5);assert.equal(hit.options,options);
+  assert.equal(input.isAccurate,true);
+ }
+ w.style="rapid";assert.equal(w.attack({type:2},{},input,options).bonuses,input);
+});
+test("Scythe uses slash/crush and +3 accurate attack without altering shared bonuses",()=>{
+ const source="class Scythe {\n  override attack(from: Unit, to: Unit, bonuses: AttackBonuses) {\nreturn bonuses;\n}\n}";
+ const body=patchScytheStyleBonus(source).replace("override attack","attack").replaceAll(": Unit","").replace(": AttackBonuses","");
+ class Player{}
+ const W=new Function("Player","AttackStyle",body+"\nreturn Scythe;")(Player,{REAP:"reap",AGGRESSIVECRUSH:"crush"});
+ const w=new W();w.attackStyle=()=>w.style;const input={overallMultiplier:.8};
+ for(const [style,attackStyle,styleBonus] of [["reap","slash",3],["slash","slash",0],["crush","crush",0],["defensive","slash",0]]){
+  w.style=style;assert.deepEqual(w.attack(new Player(),{},input),{overallMultiplier:.8,attackStyle,styleBonus});
+ }
+ assert.deepEqual(input,{overallMultiplier:.8});assert.equal(w.attack({}, {},input),input);
 });
