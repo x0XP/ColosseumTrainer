@@ -303,10 +303,19 @@ function stoneLightingMaterial(lighting: THREE.Texture,lights:ArenaLightUniforms
       float h = max(stonePosition.y, 0.);
       vec2 shadowUv = (stonePosition.xz + vec2(${SHADOW_PADDING_TILES.toFixed(1)}, ${(1+SHADOW_PADDING_TILES).toFixed(1)}) - h * vec2(${SHADOW_RAY_X}, ${SHADOW_RAY_Z}))
         / vec2(${(BOARD_WIDTH+2*SHADOW_PADDING_TILES).toFixed(1)}, ${(BOARD_HEIGHT+2*SHADOW_PADDING_TILES).toFixed(1)});
-      vec3 shade = texture2D(stoneShadow, clamp(shadowUv, 0., 1.)).rgb;
+      // The directional ray and vertical contact projection are independent.
+      // Compose the two original canvas tints in sRGB, then decode to linear.
+      vec2 contactUv = (stonePosition.xz + vec2(${SHADOW_PADDING_TILES.toFixed(1)}, ${(1+SHADOW_PADDING_TILES).toFixed(1)}))
+        / vec2(${(BOARD_WIDTH+2*SHADOW_PADDING_TILES).toFixed(1)}, ${(BOARD_HEIGHT+2*SHADOW_PADDING_TILES).toFixed(1)});
       vec2 margin = min(shadowUv, 1. - shadowUv);
+      vec2 contactMargin = min(contactUv, 1. - contactUv);
       float inside = smoothstep(0., .015, min(margin.x, margin.y));
-      float receive = (1. - smoothstep(.05, .75, h)) * inside;
+      float contactInside = smoothstep(0., .015, min(contactMargin.x, contactMargin.y));
+      vec3 directionalShade = mix(vec3(1.),texture2D(stoneShadow, clamp(shadowUv, 0., 1.)).rgb,inside);
+      float contactCoverage = texture2D(stoneShadow, clamp(contactUv, 0., 1.)).a * contactInside;
+      vec3 shadeSrgb = mix(directionalShade,vec3(48.,45.,41.)/255.,contactCoverage);
+      vec3 shade = mix(pow((shadeSrgb + .055)/1.055,vec3(2.4)),shadeSrgb/12.92,vec3(lessThanEqual(shadeSrgb,vec3(.04045))));
+      float receive = 1. - smoothstep(.05, .75, h);
       diffuseColor.rgb *= mix(vec3(1.), shade, receive);
       // Ground bounce remains broad and low; raised receivers follow
       // the native animated flame. Transition smoothly across the curb.
@@ -317,7 +326,7 @@ function stoneLightingMaterial(lighting: THREE.Texture,lights:ArenaLightUniforms
     addEnvironmentLighting(shader,lights);
     shader.fragmentShader=shader.fragmentShader.replace("warmth * warmth;","warmth * warmth * ocellusEnvironment.z;");
   };
-  material.customProgramCacheKey=()=>"ocellus-stone-lighting-v3";
+  material.customProgramCacheKey=()=>"ocellus-stone-lighting-v4";
   return material;
 }
 
