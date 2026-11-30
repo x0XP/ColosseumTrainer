@@ -11,6 +11,7 @@ import {validateSceneryRaster,verifySceneryRaster,verifyFlameRaster} from "./oce
 import {EXPLOSION_FRAME_LENGTHS} from "./audit-ocellus-spot-assets.mjs";
 import {partitionAttachedAlpha} from "./patch-ocellus-attached-textures.mjs";
 import {summarizeFrameBenchmark} from "./ocellus-frame-benchmark.mjs";
+import {verifyFragmentContinuity} from "./ocellus-fragment-proof.mjs";
 
 const root = path.resolve("dist");
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "osrs-assets/manifest.json"), "utf8"));
@@ -1130,7 +1131,15 @@ try {
     const entity=region.entities.find(e=>e.layer==="outer-orb");
     const model=entity?.cachedModel,playing=model?.playing;
     if(!playing)return null;
-    window.__ocellusOuterLoopProof={playing,slot:playing.slot,elapsed:playing.elapsed};
+    const prior={playing,slot:playing.slot,elapsed:playing.elapsed,key:model.instanceKey,samples:[],draw:model.draw};
+    window.__ocellusOuterLoopProof=prior;
+    model.draw=function(...args){
+      prior.draw.apply(this,args);
+      const active=this.playing;
+      if(prior.samples.length<1000)prior.samples.push({tick:region.getSnapshot().frame.tick,
+        cueKey:this.cueKey,key:this.instanceKey,elapsed:active?.elapsed??null,
+        sameInstance:active===prior.playing,sameSlot:active?.slot===prior.slot,loop:active?.options?.ocellusLoop===true});
+    };
     const frame=playing.pool?.frames?.[playing.currentFrame];
     const draws=frame?[frame.mesh,...frame.textured].filter(m=>m.geometry.getIndex()?.count!==0):[];
     const expectedCount=frame?Math.max(0,...Array.from(frame.active,slot=>slot+1)):0;
@@ -1202,7 +1211,7 @@ try {
     glow.position?.length!==3||glow.expected?.length!==3||glow.position.some((v,i)=>Math.abs(v-glow.expected[i])>1e-6))
     throw Error("Native censer glow failed recovered flame placement: "+JSON.stringify(glow));
   if(glow.lightingPosition?.length!==3||glow.lightingPosition.some((v,i)=>!Number.isFinite(v)||Math.abs(v-glow.position[i]-(i===1?.49:0))>1e-6)||
-     glow.litSurfaces?.length!==2||glow.litSurfaces.some(key=>key!=="ocellus-stone-lighting-v7"))
+     glow.litSurfaces?.length!==2||glow.litSurfaces.some(key=>key!=="ocellus-stone-lighting-v8"))
     throw Error("Native censer stone illumination does not follow posed flame: "+JSON.stringify(glow));
   const shadows=glow.shadowChannels;
   if(!shadows?.raw||shadows.width!==864||shadows.height!==816||shadows.length!==864*816*4||
@@ -1278,17 +1287,15 @@ try {
   const fragmentAtEnd=await call("Runtime.evaluate",{expression:`(() => {
     const region=window.__ocellusSmokeRegion;
     const entity=region.entities.find(e=>e.layer==="outer-orb");
-    const model=entity?.cachedModel,playing=model?.playing,prior=window.__ocellusOuterLoopProof;
-    if(!playing||!prior)return null;
-    const result={sameInstance:prior.playing===playing,sameSlot:prior.slot===playing.slot,
-      elapsed:playing.elapsed,elapsedIncrease:playing.elapsed-prior.elapsed,
-      loop:playing.options?.ocellusLoop===true,key:model.instanceKey};
+    const model=entity?.cachedModel,prior=window.__ocellusOuterLoopProof;
+    if(!model||!prior)return null;
+    model.draw=prior.draw;
     delete window.__ocellusOuterLoopProof;
-    return result;
+    return prior.samples;
   })()`,returnByValue:true});
-  const fragmentEnd=fragmentAtEnd.result?.value;
-  if(!fragmentEnd?.sameInstance||!fragmentEnd.sameSlot||!fragmentEnd.loop||fragmentEnd.elapsedIncrease<.64||fragmentEnd.key!==fragmentStart.key)throw Error("Native fragment was recreated at its loop boundary: "+JSON.stringify(fragmentEnd));
-  fs.writeFileSync(path.join("artifacts","ocellus-scenery","continuous-fragment-proof.json"),JSON.stringify({start:fragmentStart,end:fragmentEnd},null,2)+"\n");
+  const fragmentSamples=fragmentAtEnd.result?.value;
+  const fragmentEnd=verifyFragmentContinuity(fragmentStart,fragmentSamples);
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","continuous-fragment-proof.json"),JSON.stringify({start:fragmentStart,end:fragmentEnd,samples:fragmentSamples},null,2)+"\n");
   console.log("Native continuous fragment actor verified: "+JSON.stringify(fragmentEnd));
 
   // Follow the REAL simulation's first two rifts, not only the synthetic
