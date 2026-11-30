@@ -16,7 +16,7 @@ import { effectCue, orbDepartureCue, nativeEffectPlaybackAt } from "./OcellusVis
 import type { EffectLayer } from "./OcellusVisualCues";
 import { cliffBoundarySegments, insetCliffBoundary, voidSurfaceTriangles, voidRimVertices, nativeVoidUv, stoneSurfaceTriangles, voidRimSegments } from "./OcellusArenaTopology";
 import { loadBackdrop, loadArenaJson, loadArenaImage, loadArenaShadowPositions } from "./OcellusArenaAssets";
-import {NATIVE_FOUNDATION_TOP_Y,NATIVE_FOUNDATION_MIN_Y,NATIVE_SCENERY_MAX_Y,ARENA_ABYSS_RGB,cliffBackingDepthProfile,cliffVisibility,nativeCliffSampler,nativeCliffSection,nativeBackingPoint,NATIVE_CLIFF_FADE_END,CLIFF_BOTTOM_Y,indexNativeStone} from "./OcellusNativeMesh";
+import {NATIVE_FOUNDATION_TOP_Y,NATIVE_FOUNDATION_MIN_Y,NATIVE_SCENERY_MAX_Y,ARENA_ABYSS_RGB,cliffBackingDepthProfile,cliffVisibility,nativeCliffSampler,nativeCliffSection,nativeBackingPoint,NATIVE_CLIFF_FADE_END,CLIFF_BOTTOM_Y,indexNativeStone,createNativeStoneCache} from "./OcellusNativeMesh";
 import { fixtureHeight, fixtureRotation, OCELLUS_CENSER_FIXTURES, nativeSceneryAge, censerGlowAnchor } from "./OcellusNativeScenery";
 import { VOID_RIM_COLOR, VOID_RIM_DEPTH } from "./OcellusStone";
 import type { NativeFixture,CenserPoint } from "./OcellusNativeScenery";
@@ -216,6 +216,7 @@ async function loadNativeFoundation(lights:ArenaLightUniforms): Promise<{ mesh: 
   const data = await loadArenaJson("ocellus-native-foundation.json");
   // The shared asset loader has already checked source IDs and all vertices.
   if(!data.backingTiles)throw new Error("Missing native cliff backing footprint");
+  const geo=indexedStoneGeometry(data.positions,()=>{
   const points = new Float32Array(data.positions.length);
   const colours = new Float32Array(data.positions.length);
   const colour = new THREE.Color();
@@ -231,7 +232,8 @@ async function loadNativeFoundation(lights:ArenaLightUniforms): Promise<{ mesh: 
     gradeStone(colour,1).multiplyScalar(CLIFF_EXPOSURE*facetExposure);
     colours.set([colour.r, colour.g, colour.b], i);
   }
-  const geo = indexedStoneGeometry(points,colours,cliffLipDistances(data.positions));
+  return indexNativeStone(points,colours,cliffLipDistances(data.positions));
+  });
   // The recovered cache model preserves its original triangle winding.
   // Cull backfaces as on the original model; never expose internal rock faces.
   const material=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.FrontSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});
@@ -260,6 +262,7 @@ async function loadNativeFoundation(lights:ArenaLightUniforms): Promise<{ mesh: 
 async function loadNativeCurb(lighting: THREE.Texture,lights:ArenaLightUniforms): Promise<THREE.Mesh> {
   const data = await loadArenaJson("ocellus-native-curb.json");
   // Validated before caching; each arena owns its own GPU buffers.
+  const geo=indexedStoneGeometry(data.positions,()=>{
   const points = new Float32Array(data.positions.length);
   const colours = new Float32Array(data.positions.length);
   const colour = new THREE.Color();
@@ -276,7 +279,8 @@ async function loadNativeCurb(lighting: THREE.Texture,lights:ArenaLightUniforms)
     gradeStone(colour,stoneWeight).multiplyScalar(1+(STONE_EXPOSURE-1)*stoneWeight);
     colours.set([colour.r,colour.g,colour.b],i);
   }
-  const geo = indexedStoneGeometry(points,colours);
+  return indexNativeStone(points,colours);
+  });
   const mesh = new THREE.Mesh(geo, stoneLightingMaterial(lighting,lights));
   mesh.name="ocellus-native-curb";
   return mesh;
@@ -284,8 +288,9 @@ async function loadNativeCurb(lighting: THREE.Texture,lights:ArenaLightUniforms)
 
 /** Preserve every shader attribute, including the foundation's per-face
  * shelf distances. Keep separate per-attempt GPU buffer ownership. */
-function indexedStoneGeometry(points:Float32Array,colours:Float32Array,lip?:Float32Array):THREE.BufferGeometry{
- const indexed=indexNativeStone(points,colours,lip),geo=new THREE.BufferGeometry();
+const preparedNativeStone=createNativeStoneCache();
+function indexedStoneGeometry(source:readonly number[],prepare:()=>ReturnType<typeof indexNativeStone>):THREE.BufferGeometry{
+ const indexed=preparedNativeStone(source,prepare),geo=new THREE.BufferGeometry();
  geo.setAttribute("position",new THREE.BufferAttribute(indexed.positions,3));
  geo.setAttribute("color",new THREE.BufferAttribute(indexed.colours,3));
  if(indexed.lipDistances)geo.setAttribute("lipDistance",new THREE.BufferAttribute(indexed.lipDistances,3));
@@ -344,13 +349,15 @@ function stoneLightingMaterial(lighting: THREE.Texture,lights:ArenaLightUniforms
  * The decoded baked floor remains a hidden fallback, not a coplanar draw. */
 async function loadNativeFlatFloor(lighting: THREE.Texture,lights:ArenaLightUniforms):Promise<THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>>{
  const data=await loadArenaJson("ocellus-native-flat-floor.json");
+ const geo=indexedStoneGeometry(data.positions,()=>{
  const points=new Float32Array(data.positions),colours=new Float32Array(data.positions.length);
  const colour=new THREE.Color();
  for(let i=0;i<points.length;i+=3){
   points[i+1]+=GROUND_OVERLAY_Y;
   gradeStone(colour.setHex(data.vertexColors[i/3]),1).multiplyScalar(STONE_EXPOSURE);colours.set([colour.r,colour.g,colour.b],i);
  }
- const geo=indexedStoneGeometry(points,colours);
+ return indexNativeStone(points,colours);
+ });
  const material=stoneLightingMaterial(lighting,lights);
  const mesh=new THREE.Mesh(geo,material);mesh.name="ocellus-native-flat-floor";return mesh;
 }
@@ -527,6 +534,7 @@ class ArenaModel implements Model {
     });
     this.backdropReady=loadBackdrop(new URL("osrs-assets/ocellus-native-backdrop.json",document.baseURI).href).then(data=>{
       if(this.destroyed)return;
+      const geometry=indexedStoneGeometry(data.positions,()=>{
       const colours=new Float32Array(data.positions.length),colour=new THREE.Color();
       let facadeExposure=1;
       data.vertexColors.forEach((rgb,i)=>{
@@ -534,7 +542,8 @@ class ArenaModel implements Model {
         if(i%3===0)facadeExposure=cliffFacetExposure(data.positions,index);
         gradeStone(colour.setHex(rgb),.65).multiplyScalar(facadeExposure).toArray(colours,index);
       });
-      const geometry=indexedStoneGeometry(new Float32Array(data.positions),colours);
+      return indexNativeStone(new Float32Array(data.positions),colours);
+      });
       const material=new THREE.MeshBasicMaterial({vertexColors:true});
       // Cut away the near wall on a reversed orbit. A wall behind the
       // player keeps its normal depth buffer and occludes its own back faces.
