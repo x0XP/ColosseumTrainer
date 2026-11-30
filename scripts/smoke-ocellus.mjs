@@ -1924,7 +1924,15 @@ try {
        afterPrep[kind].reused-beforePrep[kind].reused!==expected)
       throw Error("Native mesh preparation did not reuse cached CPU data on actual retry: "+JSON.stringify({beforePrep,afterPrep,kind}));
   }
-  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-reset-preparation-proof.json"),JSON.stringify({before:beforePrep,after:afterPrep},null,2)+"\n");
+  const preparationTiming=["stone","backing"].map(kind=>{
+    const before=beforePrep[kind],after=afterPrep[kind];
+    if(![before.builtMs,before.reusedMs,after.builtMs,after.reusedMs].every(v=>Number.isFinite(v)&&v>=0)||
+      after.builtMs!==before.builtMs||after.reusedMs<before.reusedMs)
+      throw Error("Invalid measured native preparation timings: "+JSON.stringify({kind,before,after}));
+    return {kind,initialBuildMs:before.builtMs,initialBuildCount:before.built,
+      retryReuseMs:after.reusedMs-before.reusedMs,retryReuseCount:after.reused-before.reused};
+  });
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-reset-preparation-proof.json"),JSON.stringify({before:beforePrep,after:afterPrep,timing:preparationTiming},null,2)+"\n");
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-indexed-stone-proof.json"),JSON.stringify(indexedStoneProof,null,2)+"\n");
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-runtime-scenery.json"),JSON.stringify(scenery,null,2)+"\n");
   const rockPrograms=perf.metrics.nativeRockPrograms;
