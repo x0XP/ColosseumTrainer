@@ -743,6 +743,10 @@ try {
           id: 9002, tile: { x: 6, y: 6 },
           spawnedAt: region.sim.current().tick, alive: true,
         });
+        // Both synthetic spawns are intentional fixture events. Account for
+        // them in the test-only statistics so retained screenshots never
+        // display an impossible destroyed/spawned ratio.
+        region.sim.stats.riftsSpawned += 2;
         window.__ocellusSmokeRifts = { animations, detonated, killed };
         killed.currentStats.hitpoint = 0;
         return JSON.stringify({ animations, detonationCountdown, detonationRemoved });
@@ -782,6 +786,13 @@ try {
   if (!killedRiftDeath || runtimeErrors.length)
     throw new Error("Native Void Rift 14897 death/despawn failed: " +
       JSON.stringify({ killedRiftDeath, runtimeErrors: runtimeErrors.slice(-5) }));
+  const riftCounts=await call("Runtime.evaluate",{expression:`(() => {
+    const stats=window.__ocellusSmokeRegion.getSnapshot().stats;
+    return {spawned:stats.riftsSpawned,killed:stats.riftsKilled};
+  })()`,returnByValue:true});
+  const counts=riftCounts.result?.value;
+  if(!counts||counts.spawned<2||counts.killed<1||counts.killed>counts.spawned)
+    throw Error("Synthetic Rift fixture produced invalid attempt statistics: "+JSON.stringify(counts));
   let riftChat = "";
   for (let attempt = 0; attempt < 16; attempt++) {
     const current = await call("Runtime.evaluate", {
@@ -1428,7 +1439,7 @@ try {
   let observedNativeDeath = false;
   let victoryReached = false;
   let deathTimingProof=null;
-  const deathCaptures=new Set();
+  const deathCaptures=new Set(),terminalVisualSamples=[];
   for (let attempt = 0; attempt < 90; attempt++) {
     await sleep(200);
     const probe = await call("Runtime.evaluate", {
@@ -1443,11 +1454,16 @@ try {
           timing:window.__ocellusSmokeDeathTiming,
           dying:boss?.dying,
           worldTick:region?.world.globalTickCounter,
+          frameTick:region?.getSnapshot()?.frame.tick,
+          visualTick:region?.getVisualTick?.(),
         });
       })()`,
       returnByValue: true,
     });
     const current = JSON.parse(probe.result?.value ?? "{}");
+    if(current.timing?.started){
+      terminalVisualSamples.push({worldTick:current.worldTick,frameTick:current.frameTick,visualTick:current.visualTick,won:current.won});
+    }
     const originalEffects = [4274, 4275, 4276].every((id) => current.effects?.includes(id));
     if (current.dead && current.anim && originalEffects) observedNativeDeath = true;
     if(current.timing?.started&&!current.won&&current.dying>0){
@@ -1473,7 +1489,13 @@ try {
   const deathStart=deathTimingProof?.started,deathEnd=deathTimingProof?.finished;
   if(!deathStart||!deathEnd||deathStart.dying!==15||deathEnd.dying!==0||deathEnd.worldTick-deathStart.worldTick!==15)
     throw Error("Native death animation ended before its 15 elapsed world ticks: "+JSON.stringify(deathTimingProof));
-  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-death-timing.json"),JSON.stringify({...deathTimingProof,captures:[...deathCaptures]},null,2)+"\n");
+  const finalVisual=terminalVisualSamples.at(-1);
+  if(!finalVisual?.won||!Number.isInteger(finalVisual.frameTick)||finalVisual.visualTick!==finalVisual.frameTick+15||
+     terminalVisualSamples.some(sample=>sample.frameTick!==finalVisual.frameTick||
+       sample.visualTick!==sample.frameTick+Math.max(0,Math.min(15,sample.worldTick-deathStart.worldTick)))||
+     new Set(terminalVisualSamples.map(sample=>sample.visualTick)).size<3)
+    throw Error("Terminal presentation clock did not advance independently of encounter time: "+JSON.stringify(terminalVisualSamples));
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-death-timing.json"),JSON.stringify({...deathTimingProof,captures:[...deathCaptures],terminalVisualSamples},null,2)+"\n");
   console.log("Ocellus NPC death validated: animation 14872, cache effects 4274/4275/4276, full 15 elapsed world ticks, and victory.");
   // Inspect the real completed attempt, not a fabricated result panel.
   const resultLayout=await call("Runtime.evaluate",{expression:`(() => {
