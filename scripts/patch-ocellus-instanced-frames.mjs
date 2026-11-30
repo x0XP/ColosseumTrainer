@@ -364,7 +364,33 @@ export function patchOcellusNativePoolCapacity(source){
  return next;
 }
 
+
+/** Compare the float32 values actually stored by Three.js, not double
+ * precision transform elements. No allocations in the comparison. */
+export function nativeMatrixChanged(values,slot,elements){
+ const offset=slot*16;
+ for(let i=0;i<16;i++)if(values[offset+i]!==Math.fround(elements[i]))return true;
+ return false;
+}
+export function patchOcellusNativeMatrixUploads(source){
+ let next=source;
+ const replace=(a,b)=>{if(next.split(a).length!==2)throw Error("Pinned native matrix upload anchor changed: "+a);next=next.replace(a,b);};
+ replace("const nativeSortMatrix=new THREE.Matrix4();",nativeMatrixChanged.toString().replace("values,slot,elements)","values:ArrayLike<number>,slot:number,elements:ArrayLike<number>)")+"\nconst nativeSortMatrix=new THREE.Matrix4();");
+ replace("            if(nativeAlphaPass&&pass.material.transparent)instance.userData.ocellusNativeTransparentBounds=true;",
+  "            if(nativeAlphaPass)instance.userData.ocellusNativeStableMatrix=true;\n            if(nativeAlphaPass&&pass.material.transparent)instance.userData.ocellusNativeTransparentBounds=true;");
+ replace("    if (this.currentFrame !== frame) {","    const changedFrame=this.currentFrame!==frame;\n    if (changedFrame) {");
+ replace(`      mesh.setMatrixAt(this.slot, placed);
+      mesh.instanceMatrix.needsUpdate = true;
+      refreshNativeTransparentBounds(mesh,bucket.active);`,`      if(changedFrame||!mesh.userData.ocellusNativeStableMatrix||
+        nativeMatrixChanged(mesh.instanceMatrix.array,this.slot,placed.elements)){
+        mesh.setMatrixAt(this.slot, placed);
+        mesh.instanceMatrix.needsUpdate = true;
+        refreshNativeTransparentBounds(mesh,bucket.active);
+      }`);
+ return next;
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const file=process.argv[2];if(!file)throw Error("Expected SDK CacheRenderInstancedModel.ts");
- writeFileSync(file,patchOcellusNativePoolCapacity(patchOcellusTransparentBounds(patchOcellusSceneryAge(patchOcellusPoolShaderRoot(patchOcellusInstancedAlphaPasses(patchOcellusColdPoolDraw(patchOcellusWarmPools(patchOcellusInstanceGeometry(patchOcellusSpotLoop(patchOcellusPosedAlpha(patchOcellusSpotAge(patchOcellusInstancedFrames(readFileSync(file,"utf8"))))))))))))));
+ writeFileSync(file,patchOcellusNativeMatrixUploads(patchOcellusNativePoolCapacity(patchOcellusTransparentBounds(patchOcellusSceneryAge(patchOcellusPoolShaderRoot(patchOcellusInstancedAlphaPasses(patchOcellusColdPoolDraw(patchOcellusWarmPools(patchOcellusInstanceGeometry(patchOcellusSpotLoop(patchOcellusPosedAlpha(patchOcellusSpotAge(patchOcellusInstancedFrames(readFileSync(file,"utf8")))))))))))))));
 }
