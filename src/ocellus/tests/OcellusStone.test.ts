@@ -154,3 +154,36 @@ test("native raised stone is composited above flood and rim only while flooded",
  drawOcellusGround(canvas,20,"after-outer",upper,undefined,undefined,flood,relief);
  expect(ctx.drawImage.mock.calls).toEqual([[upper,0,0,280,260]]);
 });
+
+import {explosionMarkerAt} from "../OcellusVisualCues";
+import {stageAt} from "../Phase4Rules";
+import type {OcellusView} from "../OcellusRegion";
+test("2D explosion warning, impact and retirement follow the native playback clock",()=>{
+ const tile={x:5,y:5};
+ const mark={tile,void:"inner",pulse:0} as OcellusView["marks"][number];
+ const at=(tick:number,progress:number,visualTick=tick)=>explosionMarkerAt({
+   frame:stageAt(tick),marks:tick===17?[mark]:[],impactMark:tick===18?mark:null,orbs:[],departingOrbs:[]
+ },visualTick,progress);
+ expect(at(17,0)).toEqual({tile,impact:null});
+ expect(at(17,.999)).toEqual({tile,impact:null});
+ expect(at(18,0)).toEqual({tile,impact:0});
+ expect(at(18,5/12)?.impact).toBeCloseTo(.5);
+ expect(at(18,5/6)).toBeNull();
+ expect(at(18,0,19)).toBeNull();
+ expect(at(19,0)).toBeNull();
+});
+test("2D explosion impact preserves ground and draws a fading ring inside the marked tile",()=>{
+ const strokes:string[]=[],fills:string[]=[];
+ const ctx={save:jest.fn(),restore:jest.fn(),beginPath:jest.fn(),arc:jest.fn(),fillStyle:"",strokeStyle:"",
+ fill:jest.fn(()=>fills.push(ctx.fillStyle)),stroke:jest.fn(()=>strokes.push(ctx.strokeStyle))};
+ const canvas=ctx as unknown as OffscreenCanvasRenderingContext2D;
+ const at={x:5,y:5},layers={ground:"void" as const,hole:false,mark:true,orb:false};
+ drawOcellusFloorMarkers(canvas,at,20,layers);
+ expect(strokes).toEqual(["#ac45df"]);
+ drawOcellusFloorMarkers(canvas,at,20,layers,0);
+ expect(strokes[1]).toBe("#d9a1ffff");expect(fills[1]).toBe("#64347bff");
+ drawOcellusFloorMarkers(canvas,at,20,layers,.5);
+ expect(strokes[2]).toBe("#d9a1ff40");expect(fills[2]).toBe("#64347b40");
+ expect(ctx.arc.mock.calls.every(call=>call[2]<=10)).toBe(true);
+ expect(ctx.save).toHaveBeenCalledTimes(3);expect(ctx.restore).toHaveBeenCalledTimes(3);
+});
