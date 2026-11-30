@@ -4,7 +4,7 @@ import { OcellusBoss } from "../OcellusRegion";
 describe("native Ocellus boss heal splats", () => {
   test("records positive healing for the current and following game tick", () => {
     const renderer = Object.create(OcellusBoss.prototype) as OcellusBoss;
-    Object.assign(renderer, { healVisuals: [] });
+    Object.assign(renderer, { healVisuals: [], region: { world: { globalTickCounter: 50 } } });
     renderer.addHealVisual(24, 50);
     expect((renderer as unknown as { healVisuals: unknown[] }).healVisuals)
       .toEqual([{ amount: 24, until: 51 }]);
@@ -12,6 +12,14 @@ describe("native Ocellus boss heal splats", () => {
     renderer.addHealVisual(-12, 50);
     expect((renderer as unknown as { healVisuals: unknown[] }).healVisuals)
       .toHaveLength(1);
+  });
+
+  test("uses the advancing world tick even when the encounter clock is frozen", () => {
+    const renderer = Object.create(OcellusBoss.prototype) as OcellusBoss;
+    Object.assign(renderer, { healVisuals: [], region: { world: { globalTickCounter: 53 } } });
+    renderer.addHealVisual(24, 50);
+    expect((renderer as unknown as { healVisuals: unknown[] }).healVisuals)
+      .toEqual([{ amount: 24, until: 54 }]);
   });
 
   test("renders the SDK's green heal sprite with the correct amount", () => {

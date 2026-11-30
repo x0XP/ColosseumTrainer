@@ -79,8 +79,11 @@ import {OcellusRift} from "../OcellusRegion";
 test("rift charge reaches full only on detonation, and a killed rift hides its bar",()=>{
  const r=Object.create(OcellusRift.prototype);
  r.spawnedAt=67;r.dying=-1;r.currentStats={hitpoint:44};r.burstAt=null;
+ const landed={remainingDelay:0},pending={remainingDelay:2};
+ r.incomingProjectiles=[landed,pending];
  expect(r.chargeAgeAt(67)).toBe(0);expect(r.chargeAgeAt(82)).toBe(15);expect(r.chargeAgeAt(96)).toBe(29);
  r.markDetonation(97);r.dying=2;
+ expect(r.incomingProjectiles).toEqual([landed]);
  expect(r.chargeAgeAt(97)).toBe(30);expect(r.chargeAgeAt(98)).toBeNull();
  r.burstAt=null;r.currentStats.hitpoint=0;r.dying=1;
  expect(r.chargeAgeAt(71)).toBeNull();

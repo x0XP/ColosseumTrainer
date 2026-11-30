@@ -113,7 +113,7 @@ export function patchOcellusAttachedTextures(source){
       // Opaque and translucent triangles already render in separate queues.
       // Consolidate only audited effects, retaining per-queue face order.
       if(possibleAlpha&&!DRAW_CACHE_MODEL_WIREFRAME){
-        const consolidated=(${consolidateAttachedRuns.toString().replace("function consolidateAttachedRuns(indices,groups,materials)","function consolidateAttachedRuns(indices:readonly number[],groups:Array<{start:number;count:number;materialIndex:number}>,materials:THREE.MeshBasicMaterial[])").replace("const merged=[],output=[];","const merged:Array<{start:number;count:number;materialIndex:number}>=[],output:number[]=[];")})(indices,geometry.groups,materials);
+        const consolidated=(${consolidateAttachedRuns.toString().replace("function consolidateAttachedRuns(indices,groups,materials)","function consolidateAttachedRuns(indices:readonly number[],groups:Array<{start:number;count:number;materialIndex:number}>,materials:THREE.MeshBasicMaterial[])").replace("const merged=[],output=[];","const merged:Array<{start:number;count:number;materialIndex:number}>=[],output:number[]=[];")})(indices,geometry.groups.map(group=>({...group,materialIndex:group.materialIndex??0})),materials);
         if(consolidated){
           geometry.setIndex(consolidated.indices);
           geometry.clearGroups();

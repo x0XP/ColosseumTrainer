@@ -107,4 +107,10 @@ test("audited attached runs merge only in stable render-queue order",()=>{
  const patched=patchOcellusAttachedTextures(fixture);
  assert.match(patched,/if\(possibleAlpha&&!DRAW_CACHE_MODEL_WIREFRAME\)/);
  assert.match(patched,/geometry.setIndex\(consolidated.indices\)/);
+ // Three's Group type permits an omitted materialIndex (default material 0).
+ const normalize=patched.match(/geometry\.groups\.map\(group=>\(\{\.\.\.group,materialIndex:group\.materialIndex\?\?0\}\)\)/)?.[0];
+ assert.ok(normalize);
+ const input=[{start:0,count:3},{start:3,count:3,materialIndex:2}];
+ assert.deepEqual(new Function("geometry","return "+normalize)({groups:input}),[{start:0,count:3,materialIndex:0},{start:3,count:3,materialIndex:2}]);
+ assert.equal(input[0].materialIndex,undefined);
 });

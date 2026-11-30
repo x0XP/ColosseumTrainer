@@ -34,7 +34,8 @@ describe("Original Ocellus game-chat cues", () => {
 
   test("Rift kill chat is emitted only when a living Rift is destroyed", () => {
     const mockRift = Object.create(OcellusRift.prototype) as OcellusRift;
-    Object.assign(mockRift, { riftId: 5, playAnimation: jest.fn() });
+    Object.assign(mockRift, { riftId: 5, playAnimation: jest.fn(), incomingProjectiles: [],
+      burstAt: null, combatKillReserved: false, combatKillFinalized: false });
     const make = (destroyed: boolean) => ({
       sim: { removeRift: () => destroyed, current: () => ({ tick: 96 }) },
       chat: [] as unknown[],
@@ -49,6 +50,7 @@ describe("Original Ocellus game-chat cues", () => {
     OcellusRegion.prototype.onUnitDeath.call(success as never, mockRift);
     expect(success.player.attackDelay).toBe(0);
     expect(success.chat).toEqual([{ id: 1, tick: 96, text: "Destroying the void rift empowers you!" }]);
+    Object.assign(mockRift, { burstAt: 96, combatKillFinalized: false });
     const alreadyBurst = make(false);
     OcellusRegion.prototype.onUnitDeath.call(alreadyBurst as never, mockRift);
     expect(alreadyBurst.chat).toEqual([]);
