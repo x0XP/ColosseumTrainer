@@ -2,9 +2,23 @@ import * as THREE from "three";
 import { BOARD_HEIGHT, BOARD_WIDTH } from "./Phase4Rules";
 import { shadowProjection, SHADOW_PADDING_TILES, contactPolygon } from "./OcellusArenaLighting";
 
-/** Project the recovered curb, roots and branches onto the floor once per
- * attempt. The floor mesh itself clips this texture to surviving stone. */
+/** The decoded native curb positions are immutable and shared by the
+ * asset cache. Retain the raster by source identity, not GPU texture. */
+const shadowCanvases=new WeakMap<readonly number[],HTMLCanvasElement>();
 export function floorLighting(positions: readonly number[]): THREE.CanvasTexture {
+  let canvas=shadowCanvases.get(positions);
+  if(!canvas){
+    canvas=bakeFloorLighting(positions);
+    shadowCanvases.set(positions,canvas);
+  }
+  const texture=new THREE.CanvasTexture(canvas);
+  texture.flipY=false;
+  texture.colorSpace=THREE.SRGBColorSpace;
+  return texture;
+}
+/** Project the original curb, roots and branches once per decoded asset.
+ * The floor mesh itself clips this texture to surviving stone. */
+function bakeFloorLighting(positions: readonly number[]): HTMLCanvasElement {
   const pixels = 48;
   const canvas = document.createElement("canvas");
   canvas.width = (BOARD_WIDTH+2*SHADOW_PADDING_TILES) * pixels;
@@ -62,8 +76,5 @@ export function floorLighting(positions: readonly number[]): THREE.CanvasTexture
   ctx.drawImage(mask,0,0);
   ctx.filter="none";
   ctx.globalAlpha=1;
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.flipY = false;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  return canvas;
 }
