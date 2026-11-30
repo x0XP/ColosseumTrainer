@@ -120,3 +120,34 @@ test("detonated Rift retires pending combat hits but preserves already-landed sp
  expect(rift.chargeAgeAt(97)).toBe(30);
  rift.dying=2;expect(rift.chargeAgeAt(98)).toBeNull();
 });
+
+
+describe("Rift lethal-hit and eruption ordering",()=>{
+ const make=(hp:number)=>{
+  const rift=Object.create(OcellusRift.prototype);
+  rift.dying=-1;rift.currentStats={hitpoint:hp};rift.riftId=1;
+  rift.incomingProjectiles=[{remainingDelay:2},{remainingDelay:0}];
+  return rift as OcellusRift;
+ };
+ test("a resolved lethal hit removes the logical Rift before the boss turn and rewards once",()=>{
+  const rift=make(0);const region=Object.create(OcellusRegion.prototype);
+  const remove=jest.fn(()=>true);region.sim={removeRift:remove};region.riftMobs=new Map([[1,rift]]);
+  region.reconcileResolvedRiftKills();region.reconcileResolvedRiftKills();
+  expect(remove).toHaveBeenCalledTimes(1);expect(remove).toHaveBeenCalledWith(1);
+  expect(rift.incomingProjectiles).toEqual([{remainingDelay:0}]);
+  expect(rift.canBeAttacked()).toBe(false);
+  expect(rift.consumeCombatKill(remove)).toBe(true);
+  expect(rift.consumeCombatKill(remove)).toBe(false);expect(remove).toHaveBeenCalledTimes(1);
+ });
+ test("a living or detonated Rift does not reserve a kill",()=>{
+  const remove=jest.fn(()=>true);const alive=make(1);alive.reserveCombatKill(remove);
+  expect(alive.canBeAttacked()).toBe(true);
+  const burst=make(0);burst.markDetonation(97);burst.reserveCombatKill(remove);
+  expect(burst.consumeCombatKill(remove)).toBe(false);expect(remove).not.toHaveBeenCalled();
+ });
+ test("normal SDK death detection retains fallback reward and removes pending hits",()=>{
+  const rift=make(0);const remove=jest.fn(()=>true);
+  expect(rift.consumeCombatKill(remove)).toBe(true);expect(rift.consumeCombatKill(remove)).toBe(false);
+  expect(remove).toHaveBeenCalledTimes(1);expect(rift.incomingProjectiles).toEqual([{remainingDelay:0}]);
+ });
+});
