@@ -134,10 +134,13 @@ function cliffMesh(inset: number, backingTiles: readonly Tile[], sample: (x:numb
 // One two-channel, board-aligned distance field serves every stone receiver.
 // It is derived from the exact visible rim, including diagonal halves.
 const REFLECTION_PADDING=2;
+// The two phase masks and board coordinates are invariant between attempts.
+let rimReflectionData:ReturnType<typeof rimReflectionPixels>|undefined;
 function makeRimReflectionTexture():THREE.DataTexture{
- const data=rimReflectionPixels(BOARD_WIDTH,BOARD_HEIGHT,REFLECTION_PADDING,12,
+ const data=rimReflectionData??=rimReflectionPixels(BOARD_WIDTH,BOARD_HEIGHT,REFLECTION_PADDING,12,
    voidRimSegments(floorMask(true)),voidRimSegments(floorMask(false)));
- const texture=new THREE.DataTexture(data.pixels,data.width,data.height,THREE.RGBAFormat);
+ // Each attempt owns its GPU texture and a separate upload buffer.
+ const texture=new THREE.DataTexture(data.pixels.slice(),data.width,data.height,THREE.RGBAFormat);
  texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearFilter;
  texture.needsUpdate=true;return texture;
 }
