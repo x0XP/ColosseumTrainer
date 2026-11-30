@@ -142,3 +142,19 @@ test("large indexed stone meshes avoid the WebGL2 fixed primitive-restart index"
  expect(indexed.indices[65535]).toBe(65535);
  expect(indexed.indices[65537]).toBe(65537);
 });
+
+test("native cliff indexing keeps distinct per-face shelf distances at coincident vertices",()=>{
+ const p=new Float32Array([0,0,0,1,0,0,0,0,1,0,0,0,0,0,1,1,0,0]);
+ const c=new Float32Array(p.length).fill(.5),lip=new Float32Array(p.length).fill(10);
+ lip[9]=0; // identical position and colour, different shelf distance
+ const indexed=indexNativeStone(p,c,lip);
+ expect(Array.from(indexed.indices)).toEqual([0,1,2,3,2,1]);
+ expect(indexed.lipDistances).toBeDefined();
+ for(let i=0;i<indexed.indices.length;i++)for(let j=0;j<3;j++){
+  const k=indexed.indices[i]*3+j;
+  expect(indexed.positions[k]).toBe(p[i*3+j]);
+  expect(indexed.colours[k]).toBe(c[i*3+j]);
+  expect(indexed.lipDistances![k]).toBe(lip[i*3+j]);
+ }
+ expect(()=>indexNativeStone(p,c,new Float32Array(3))).toThrow("Invalid stone triangle attributes");
+});
