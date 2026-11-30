@@ -160,14 +160,23 @@ test("native scene geometry diagnostics count actual submitted attributes and in
  const out=patchOcellusViewport(original);
  const code=out.slice(out.indexOf('        const scenery=['),out.indexOf('        const groundTextures=[')).replace(' as THREE.Mesh|undefined','').replace(' as THREE.Material','');
  const run=new Function(code+";return scenery");
- const attr=(count,array)=>({count,array});
+ const attr=(count,array)=>({count,array:new Float32Array(array)});
  const p=attr(6,[0,0,0,1,0,0,1,1,0,0,0,0,1,1,0,0,1,0]);
  const c=attr(6,Array(18).fill(.5));
- const mesh={visible:true,material:{side:0},geometry:{getAttribute:n=>n==="position"?p:c,getIndex:()=>null}};
+ const lip=attr(6,Array(18).fill(10));
+ const mesh={visible:true,material:{side:0},geometry:{getAttribute:n=>n==="position"?p:n==="color"?c:undefined,getIndex:()=>null}};
  const state={scene:{getObjectByName:n=>n==="ocellus-native-curb"?mesh:undefined}};
- assert.deepEqual(run.call(state),[{name:"ocellus-native-curb",vertices:6,triangles:2,colourVertices:6,finite:true,visible:true,side:0}]);
- p.array[0]=NaN;assert.equal(run.call(state)[0].finite,false);
- mesh.geometry.getIndex=()=>({count:3});assert.equal(run.call(state)[0].triangles,1);
+ assert.deepEqual(run.call(state),[{name:"ocellus-native-curb",vertices:6,triangles:2,colourVertices:6,finite:true,visible:true,side:0,indexCount:0,indexBytes:0,lipVertices:0,bufferBytes:144}]);
+ p.array[0]=NaN;assert.equal(run.call(state)[0].finite,false);p.array[0]=0;
+ mesh.geometry.getIndex=()=>({count:3,array:new Uint16Array([0,1,2])});
+ assert.equal(run.call(state)[0].triangles,1);
+ assert.equal(run.call(state)[0].bufferBytes,150);
+ assert.equal(run.call(state)[0].indexCount,3);
+ assert.equal(run.call(state)[0].indexBytes,2);
+ mesh.geometry.getAttribute=n=>n==="position"?p:n==="color"?c:n==="lipDistance"?lip:undefined;
+ assert.equal(run.call(state)[0].lipVertices,6);
+ assert.equal(run.call(state)[0].bufferBytes,222);
+ lip.array[0]=NaN;assert.equal(run.call(state)[0].finite,false);
 });
 
 test("decoded native maps upload once, including hidden layers, without rendering or modifying scene visibility",()=>{
