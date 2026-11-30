@@ -391,3 +391,21 @@ test("native transparent sort bounds follow occupied slots, exclude hidden matri
  assert.throws(()=>patchOcellusTransparentBounds(""),/anchor changed/);
  geo.dispose();material.dispose();mesh.dispose();
 });
+
+import {nativePoolCapacity,patchOcellusNativePoolCapacity} from "./patch-ocellus-instanced-frames.mjs";
+test("bounded native floor and scenery pools preserve all unrelated and smaller requested capacities",()=>{
+ for(const modelId of [62357,62739,62508])assert.equal(nativePoolCapacity({kind:"model",modelId},256),16);
+ for(const id of [4309,4310,4311,4312,4339])assert.equal(nativePoolCapacity({kind:"spotAnim",spotAnims:[{id}]},256),16);
+ for(const reference of [{kind:"model",modelId:62440},{kind:"spotAnim",spotAnims:[{id:4340}]},{kind:"asset",assetId:"player"}])
+  assert.equal(nativePoolCapacity(reference,256),256);
+ assert.equal(nativePoolCapacity({kind:"model",modelId:62508},8),8);
+ const fixture=`const DEFAULT_MAX_INSTANCES = 256;
+        capacity: this.maxInstances,
+ const mesh=new THREE.InstancedMesh(geometry, meshMaterial, this.maxInstances);
+ for(let index=0; index < this.maxInstances; index++) {}`;
+ const result=patchOcellusNativePoolCapacity(fixture);
+ assert.match(result,/capacity: nativePoolCapacity\(this.reference,this.maxInstances\)/);
+ assert.match(result,/new THREE.InstancedMesh\(geometry, meshMaterial, pool!\.capacity\)/);
+ assert.match(result,/index < pool!\.capacity; index\+\+/);
+ assert.throws(()=>patchOcellusNativePoolCapacity(""),/anchor changed/);
+});
