@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { cliffLipDistances } from "./OcellusCliffLip";
 import { floorLighting } from "./OcellusFloorLighting";
-import { bossShadowLift, bossDeathShadow, flameGlowScale, SHADOW_PADDING_TILES, SHADOW_RAY_X, SHADOW_RAY_Z, stoneGrade, cliffFacetExposure, rimReflectionPixels, environmentLightAt, fragmentLight, playerContactPosition, nativeRockHeightAssignment } from "./OcellusArenaLighting";
+import { bossShadowLift, bossDeathShadow, flameGlowScale, SHADOW_PADDING_TILES, SHADOW_RAY_X, SHADOW_RAY_Z, stoneGrade, cliffFacetExposure, rimReflectionPixels, environmentLightAt, fragmentLight, playerContactPosition, nativeRockHeightAssignment, backdropCutOrigin } from "./OcellusArenaLighting";
 import { starfieldLevels } from "./OcellusStarfield";
 import {
   CacheRenderInstancedModel, CacheRenderReferences,
@@ -397,6 +397,7 @@ function contactTexture(): THREE.CanvasTexture {
 
 class ArenaModel implements Model {
   private readonly root = new THREE.Group();
+  private readonly backdropCut={value:new THREE.Vector2(6.5,5.5)};
   private readonly inner: THREE.Group;
   private readonly outer: THREE.Group;
   private readonly texture: THREE.Texture;
@@ -503,19 +504,21 @@ class ArenaModel implements Model {
       // Cut away the near wall on a reversed orbit. A wall behind the
       // player keeps its normal depth buffer and occludes its own back faces.
       material.onBeforeCompile=shader=>{
-        shader.vertexShader="varying vec2 rearDirection;\nvarying float wallHeight;\n"+shader.vertexShader.replace(
-          "#include <begin_vertex>","#include <begin_vertex>\nrearDirection=position.xz-vec2(6.5,5.5);\nwallHeight=position.y;");
-        shader.fragmentShader="varying vec2 rearDirection;\nvarying float wallHeight;\n"+shader.fragmentShader.replace(
+        shader.uniforms.ocellusBackdropCut=this.backdropCut;
+        shader.vertexShader="varying vec2 backdropPosition;\nvarying float wallHeight;\n"+shader.vertexShader.replace(
+          "#include <begin_vertex>","#include <begin_vertex>\nbackdropPosition=position.xz;\nwallHeight=position.y;");
+        shader.fragmentShader="uniform vec2 ocellusBackdropCut;\nvarying vec2 backdropPosition;\nvarying float wallHeight;\n"+shader.fragmentShader.replace(
           "#include <color_fragment>",`#include <color_fragment>
           vec2 cameraBack=vec2(viewMatrix[0][2],viewMatrix[2][2]);
           // Fade the last few world tiles on the far side of the cut.
           // Normalising the bearing keeps the width stable as pitch changes.
-          float depth=dot(rearDirection,cameraBack)/max(length(cameraBack),0.001);
+          float depth=dot(backdropPosition-ocellusBackdropCut,cameraBack)/max(length(cameraBack),0.001);
           if(depth>=0.) discard;
-          float radialFade=.91-.59*smoothstep(17.,33.,length(rearDirection));
+          float radialFade=.91-.59*smoothstep(17.,33.,length(backdropPosition-vec2(6.5,5.5)));
           float lowerFade=.24+.76*smoothstep(-13.,-3.,wallHeight);
           diffuseColor.rgb *= radialFade*lowerFade*smoothstep(0.,4.5,-depth);`);
       };
+      material.customProgramCacheKey=()=>"ocellus-native-backdrop-player-cut-v1";
       const mesh=new THREE.Mesh(geometry,material);
       mesh.position.y=GROUND_OVERLAY_Y;
       mesh.name="ocellus-native-backdrop";
@@ -548,7 +551,9 @@ class ArenaModel implements Model {
     const sceneryTick=this.readSceneryTick();
     const flame=environmentLightAt("lead-in",sceneryTick,progress).flame;
     this.lights.environment.value.set(light.inner,light.outer,flame);
-    this.lights.playerContact.value.set(...playerContactPosition(this.playerPosition(),state.playerHp));
+    const player=this.playerPosition();
+    this.backdropCut.value.set(...backdropCutOrigin(player));
+    this.lights.playerContact.value.set(...playerContactPosition(player,state.playerHp));
     const updateFragment=(layer:EffectLayer,target:THREE.Vector4)=>{
       const cue=effectCue(state,layer)??orbDepartureCue(state,layer);
       const playback=cue?nativeEffectPlaybackAt(cue,visualTick,progress):null;
