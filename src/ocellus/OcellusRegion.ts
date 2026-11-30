@@ -177,7 +177,7 @@ export class OcellusBoss extends Mob {
       && bossVisibleAt((this.region as OcellusRegion).getSnapshot().frame);
   }
   override canBeAttacked() {
-    return this.dying === -1
+    return this.dying === -1 && this.currentStats.hitpoint > 0
       && bossVisibleAt((this.region as OcellusRegion).getSnapshot().frame);
   }
   override get idlePoseId() {
@@ -237,7 +237,13 @@ export class OcellusBoss extends Mob {
       other: { meleeStrength: 0, rangedStrength: 0, magicDamage: 0, prayer: 0 },
     };
   }
+  /** The death presentation must not receive late weapon callbacks. Keep
+   * the killing hitsplats and leave independent flight graphics alone. */
+  retirePendingCombatHits():void {
+    this.incomingProjectiles=this.incomingProjectiles.filter(p=>p.remainingDelay<=0);
+  }
   override addProjectile(projectile: Projectile) {
+    if(this.dying!==-1||this.currentStats.hitpoint<=0)return;
     // World.tickRegion runs the boss turn before the player's attack turn,
     // so the published frame is the launch-time frame for player attacks.
     // Do not apply boss prayers to non-player or environmental projectiles.
@@ -694,6 +700,7 @@ export class OcellusRegion extends Region {
     if (unit instanceof Player) {
       if (this.victoryTicksLeft === null) this.finish("lost");
     } else if (unit instanceof OcellusBoss) {
+      unit.retirePendingCombatHits();
       // Fight logs record the death pose and all three spotanims on the
       // exact killing hit tick. Avoid the SDK's one-tick delayed replay.
       unit.playAnimation(OCELLUS_ASSETS.npcs.ocellus.animations.death);
