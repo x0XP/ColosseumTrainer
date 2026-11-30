@@ -175,3 +175,13 @@ test("victory advances only visual age without changing the frozen mechanic fram
  expect(visualTickAt(0,null,false)).toBe(0);
  expect(frame.tick).toBe(18);
 });
+
+import {terminalFloorMarkerVisible} from "../OcellusVisualCues";
+test("top-down markers retire with native one-shots after the killing blow",()=>{
+ const state={...view(18,[]),impactMark:{void:"inner" as const,pulse:0,tile:at(5,1)},bossHp:0};
+ expect(terminalFloorMarkerVisible(state,"explosion",18,.25)).toBe(true);
+ expect(terminalFloorMarkerVisible(state,"explosion",19,0)).toBe(false);
+ expect(terminalFloorMarkerVisible({...state,bossHp:50},"explosion",19,0)).toBe(true);
+ expect(terminalFloorMarkerVisible({...view(24,[orb]),bossHp:0},"inner-orb",35,0)).toBe(true);
+ expect(terminalFloorMarkerVisible({...view(24,[]),bossHp:0},"inner-orb",35,0)).toBe(false);
+});
