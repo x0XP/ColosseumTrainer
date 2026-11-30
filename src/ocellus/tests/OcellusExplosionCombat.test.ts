@@ -163,3 +163,12 @@ test("defeated Ocellus retains landed hits but rejects pending and new attacks",
  boss.dying=2;boss.currentStats.hitpoint=1;
  boss.addProjectile(pending);expect(boss.incomingProjectiles).toEqual([landed]);
 });
+
+
+test("boss heal splat lifetime uses advancing world time rather than frozen encounter time",()=>{
+ const boss=Object.create(OcellusBoss.prototype);
+ boss.region={world:{globalTickCounter:100}};boss.healVisuals=[];
+ boss.addHealVisual(12,21);expect(boss.healVisuals).toEqual([{amount:12,until:101}]);
+ boss.region.world.globalTickCounter=102;boss.addHealVisual(4,21);
+ expect(boss.healVisuals).toEqual([{amount:4,until:103}]);
+});
