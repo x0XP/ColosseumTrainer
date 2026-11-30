@@ -129,6 +129,79 @@ export function verifyOcellusLaunchCap(){
  return cases.length;
 }
 
+
+/** Cancel-on-death must precede weapon callbacks, and canceled projectiles
+ * must never reach the hitsplat renderer. Preserve independent flight graphics. */
+export function patchOcellusCanceledHits(source){
+ const replace=(a,b)=>{if(source.split(a).length!==2)throw Error("Pinned canceled-hit anchor changed: "+a);source=source.replace(a,b);};
+ replace("    const landed: AppliedHit[] = [];", "    const landed: AppliedHit[] = [];\n    const canceled=new Set<Projectile>();");
+ replace(`        // may override damage etc
+        projectile.beforeHit();
+        // Some attacks can be nullified if they land after the attackers death.`, "        // Cancel before any impact sound, stat drain or other callback.");
+ replace(`          projectile.from.isDying() === true
+        ) {
+          return;
+        }`, `          projectile.from.isDying() === true
+        ) {
+          canceled.add(projectile);
+          return;
+        }
+        projectile.beforeHit();`);
+ replace("    this.landedHits = { tick: this.region.world?.globalTickCounter, hits: landed };",
+ "    if(canceled.size)this.incomingProjectiles=this.incomingProjectiles.filter(p=>!canceled.has(p));\n    this.landedHits = { tick: this.region.world?.globalTickCounter, hits: landed };");
+ return source;
+}
+export function verifyOcellusCanceledHits(){
+ const fixture=`function resolve(){
+    const landed: AppliedHit[] = [];
+    this.incomingProjectiles.forEach(projectile=>{
+      projectile.onTick();
+      if(projectile.remainingDelay===0){
+        // may override damage etc
+        projectile.beforeHit();
+        // Some attacks can be nullified if they land after the attackers death.
+        if (
+          projectile.options &&
+          projectile.options.cancelOnDeath === true &&
+          projectile.from &&
+          projectile.from.isDying() === true
+        ) {
+          return;
+        }
+        landed.push({ damage: projectile.damage, attackStyle: projectile.attackStyle, from: projectile.from });
+        this.currentStats.hitpoint-=projectile.damage;
+        this.reported.push(projectile.id);
+      }
+    });
+    this.currentStats.hitpoint=Math.max(0,this.currentStats.hitpoint);
+    this.landedHits = { tick: this.region.world?.globalTickCounter, hits: landed };
+ }`;
+ const resolve=new Function("UnitTypes",patchOcellusCanceledHits(patchOcellusLandingCap(fixture)).replace(": AppliedHit[]","").replace("new Set<Projectile>()","new Set()")+"\nreturn resolve;")({PLAYER:1,MOB:2});
+ const cases=[
+  {id:1,dead:true,cancel:true,delay:1},
+  {id:2,dead:false,cancel:true,delay:1},
+  {id:3,dead:true,cancel:false,delay:1},
+  {id:4,dead:true,cancel:true,delay:2},
+  {id:5,dead:true,cancel:true,delay:0},
+ ];
+ const callbacks=[];
+ const target={type:2,currentStats:{hitpoint:40},region:{world:{globalTickCounter:1}},reported:[],
+  incomingProjectiles:cases.map(c=>({id:c.id,damage:5,attackStyle:"slash",remainingDelay:c.delay,
+   from:{type:1,isDying:()=>c.dead},options:{cancelOnDeath:c.cancel},
+   onTick(){this.remainingDelay--;},beforeHit(){callbacks.push(c.id);}}))};
+ resolve.call(target);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const checks=[
+  same(callbacks,[2,3]),same(target.reported,[2,3]),target.currentStats.hitpoint===30,
+  same(target.incomingProjectiles.map(p=>p.id),[2,3,4,5]),target.landedHits.hits.length===2,
+  target.incomingProjectiles.find(p=>p.id===4).remainingDelay===1,
+ ];
+ resolve.call(target);
+ checks.push(same(callbacks,[2,3]),same(target.incomingProjectiles.map(p=>p.id),[2,3,5]),target.currentStats.hitpoint===30);
+ if(checks.some(x=>!x))throw Error("Canceled hit fixture failed: "+JSON.stringify(checks));
+ return checks.length;
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const path=process.argv[2];if(!path)throw Error("Expected pinned SDK Unit.ts");
  const root=path.slice(0,path.lastIndexOf("/"));
@@ -136,11 +209,12 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const projectilePath=root+"/weapons/Projectile.ts";
  const siphonPath=root+"/../content/weapons/Blowpipe.ts";
  // Validate all anchors and execute the fixture before mutating any file.
- const unit=patchOcellusLandingCap(readFileSync(path,"utf8"));
+ const unit=patchOcellusCanceledHits(patchOcellusLandingCap(readFileSync(path,"utf8")));
  const weapon=patchOcellusWeaponLaunchCap(readFileSync(weaponPath,"utf8"));
  const projectile=patchOcellusProjectileLaunchCap(readFileSync(projectilePath,"utf8"));
  const siphon=patchOcellusToxicSiphonLaunchCap(readFileSync(siphonPath,"utf8"));
  console.log("Ocellus launch cap fixture: "+verifyOcellusLaunchCap()+" checks passed");
+ console.log("Ocellus canceled-hit fixture: "+verifyOcellusCanceledHits()+" checks passed");
  writeFileSync(path,unit);
  writeFileSync(weaponPath,weapon);
  writeFileSync(projectilePath,projectile);
