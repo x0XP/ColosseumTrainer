@@ -26,7 +26,7 @@ import type { HitsplatSlot } from "./OcellusHitsplatSlots";
 import { OcellusSpotEffect } from "./OcellusSpotEffects";
 import { floorLayersAt, drawOcellusFloorMarkers, drawOcellusGround } from "./OcellusStone";
 import { drawNativeOverheadIcon, drawRiftChargeBar, drawNativeNpcHealth } from "./OcellusNpcHud";
-import { specialTellSpotId,fragmentVisibleAt } from "./OcellusVisualCues";
+import { specialTellSpotId,fragmentVisibleAt,terminalFloorMarkerVisible } from "./OcellusVisualCues";
 import {OcellusCueClock} from "./OcellusCueClock";
 import {preloadOcellusServerSounds} from "./OcellusAudio";
 import { presentationAt, OCELLUS_DEATH_TICKS, OCELLUS_VICTORY_COUNTDOWN, OCELLUS_DEATH_EFFECTS, RIFT_CHARGE_TICKS, RIFT_DESPAWN_TICKS, RIFT_DETONATE_COUNTDOWN, riftBurstVisual, areaCueVolume, visualTickAt } from "./OcellusPresentation";
@@ -91,8 +91,10 @@ class FloorTile extends Entity {
   override create3dModel() { return new FloorTileModel(this.location); }
   override draw(_tickPercent: number, ctx: OffscreenCanvasRenderingContext2D, _offset = {x: 0,y: 0}, scale = 1) {
     const state=(this.region as OcellusRegion).getSnapshot();
-    const marks=state.impactMark&&state.frame.events.some(e=>e.kind==="explosion-hit")?[...state.marks,state.impactMark]:state.marks;
-    const visibleOrbs=state.orbs.filter(o=>fragmentVisibleAt(o,state)).map(o=>({tile:o.tile,picked:false}));
+    const visualTick=(this.region as OcellusRegion).getVisualTick();
+    const activeMarks=state.impactMark&&state.frame.events.some(e=>e.kind==="explosion-hit")?[...state.marks,state.impactMark]:state.marks;
+    const marks=terminalFloorMarkerVisible(state,"explosion",visualTick,_tickPercent)?activeMarks:[];
+    const visibleOrbs=state.orbs.filter(o=>fragmentVisibleAt(o,state)&&terminalFloorMarkerVisible(state,o.void==="inner"?"inner-orb":"outer-orb",visualTick,_tickPercent)).map(o=>({tile:o.tile,picked:false}));
     const visual=floorLayersAt(this.location,state.frame,marks,visibleOrbs);
     drawOcellusFloorMarkers(ctx,this.location,scale,visual);
   }
