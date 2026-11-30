@@ -221,13 +221,10 @@ async function loadNativeFoundation(lights:ArenaLightUniforms): Promise<{ mesh: 
     gradeStone(colour,1).multiplyScalar(CLIFF_EXPOSURE*facetExposure);
     colours.set([colour.r, colour.g, colour.b], i);
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(points,3));
-  geo.setAttribute("color", new THREE.BufferAttribute(colours,3));
+  const geo = indexedStoneGeometry(points,colours,cliffLipDistances(data.positions));
   // The recovered cache model preserves its original triangle winding.
   // Cull backfaces as on the original model; never expose internal rock faces.
   const material=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.FrontSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});
-  geo.setAttribute("lipDistance",new THREE.BufferAttribute(cliffLipDistances(data.positions),3));
   material.onBeforeCompile=shader=>{
     shader.uniforms.lipColour={value:new THREE.Color(0x805281)};
     shader.vertexShader="attribute vec3 lipDistance;\nvarying vec3 vLipDistance;\n"+shader.vertexShader.replace(
@@ -275,12 +272,13 @@ async function loadNativeCurb(lighting: THREE.Texture,lights:ArenaLightUniforms)
   return mesh;
 }
 
-/** Only position and colour are shader inputs on these two surfaces.
- * Keep separate per-attempt GPU buffer ownership and exact face order. */
-function indexedStoneGeometry(points:Float32Array,colours:Float32Array):THREE.BufferGeometry{
- const indexed=indexNativeStone(points,colours),geo=new THREE.BufferGeometry();
+/** Preserve every shader attribute, including the foundation's per-face
+ * shelf distances. Keep separate per-attempt GPU buffer ownership. */
+function indexedStoneGeometry(points:Float32Array,colours:Float32Array,lip?:Float32Array):THREE.BufferGeometry{
+ const indexed=indexNativeStone(points,colours,lip),geo=new THREE.BufferGeometry();
  geo.setAttribute("position",new THREE.BufferAttribute(indexed.positions,3));
  geo.setAttribute("color",new THREE.BufferAttribute(indexed.colours,3));
+ if(indexed.lipDistances)geo.setAttribute("lipDistance",new THREE.BufferAttribute(indexed.lipDistances,3));
  geo.setIndex(new THREE.BufferAttribute(indexed.indices,1));
  return geo;
 }
@@ -489,8 +487,6 @@ class ArenaModel implements Model {
     });
     this.backdropReady=loadBackdrop(new URL("osrs-assets/ocellus-native-backdrop.json",document.baseURI).href).then(data=>{
       if(this.destroyed)return;
-      const geometry=new THREE.BufferGeometry();
-      geometry.setAttribute("position",new THREE.Float32BufferAttribute(data.positions,3));
       const colours=new Float32Array(data.positions.length),colour=new THREE.Color();
       let facadeExposure=1;
       data.vertexColors.forEach((rgb,i)=>{
@@ -498,7 +494,7 @@ class ArenaModel implements Model {
         if(i%3===0)facadeExposure=cliffFacetExposure(data.positions,index);
         gradeStone(colour.setHex(rgb),.65).multiplyScalar(facadeExposure).toArray(colours,index);
       });
-      geometry.setAttribute("color",new THREE.BufferAttribute(colours,3));
+      const geometry=indexedStoneGeometry(new Float32Array(data.positions),colours);
       const material=new THREE.MeshBasicMaterial({vertexColors:true});
       // Cut away the near wall on a reversed orbit. A wall behind the
       // player keeps its normal depth buffer and occludes its own back faces.
