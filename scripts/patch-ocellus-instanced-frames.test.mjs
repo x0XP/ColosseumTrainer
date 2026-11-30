@@ -440,3 +440,25 @@ test("native static matrix uploads skip only identical float32 transforms in the
  mesh.userData.ocellusNativeStableMatrix=false;show(false,moved);assert.deepEqual([updates,bounds],[3,3]);
  assert.throws(()=>patchOcellusNativeMatrixUploads(""),/anchor changed/);
 });
+
+import {nativeFlameCentre,patchOcellusCenserPose} from "./patch-ocellus-instanced-frames.mjs";
+test("native flame anchor follows identical bind-selected vertices through deformed poses",()=>{
+ const bind=[-1,2,0,1,2,0,99,1,99],posed=[-2,1.3,-.5,1,1.9,.5,99,9,99];
+ const centre=nativeFlameCentre(bind,posed);
+ assert.deepEqual(centre,{x:-.5,y:1.6,z:0});
+ assert.equal(nativeFlameCentre(bind,[]),undefined);
+ assert.equal(nativeFlameCentre([0,1,0],[0,3,0]),undefined);
+ assert.equal(nativeFlameCentre(bind,[NaN,...posed.slice(1)]),undefined);
+ const patched=patchOcellusCenserPose(`type Pool = {
+        pool!.frames = frameData.map((frame) => {
+  sceneRoot():THREE.Object3D|undefined{`);
+ const method=patched.slice(patched.indexOf("  ocellusCenserAnchorAt("),patched.indexOf("  sceneRoot():THREE.Object3D|undefined{")).replace("age:number","age");
+ const Model=new Function("sampleAnimation","return class {"+method+"}")((_,age,loop)=>({frame:loop?Math.floor(age*25)%2:0}));
+ const model=new Model();model.pool={animation:{},ocellusFlameCentres:[centre,{x:1,y:2,z:3}],scaleX:2,scaleY:3};
+ assert.deepEqual(model.ocellusCenserAnchorAt(0),{x:-1,y:4.800000000000001,z:0});
+ assert.deepEqual(model.ocellusCenserAnchorAt(.04),{x:2,y:6,z:6});
+ assert.deepEqual(model.ocellusCenserAnchorAt(.08),model.ocellusCenserAnchorAt(0));
+ assert.equal(model.ocellusCenserAnchorAt(-1),undefined);
+ model.destroyed=true;assert.equal(model.ocellusCenserAnchorAt(0),undefined);
+ assert.throws(()=>patchOcellusCenserPose(""),/anchor changed/);
+});
