@@ -135,7 +135,7 @@ export class OcellusBoss extends Mob {
     super.drawHitsplats(context, scale, verticalOffset);
     const tick = (this.region as OcellusRegion).getSnapshot().frame.tick;
     const occupied:HitsplatSlot[]=this.incomingProjectiles
-      .filter(p=>p.remainingDelay<=0).slice(0,4)
+      .filter(p=>p.remainingDelay<=0&&this.drawHitsplat(p)).slice(0,4)
       .filter(p=>Number.isFinite(p.offsetX)&&Number.isFinite(p.offsetY))
       .map(p=>[p.offsetX,p.offsetY]);
     this.healVisuals = this.healVisuals.filter((entry) => entry.until >= tick);
