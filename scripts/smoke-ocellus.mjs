@@ -1544,13 +1544,14 @@ try {
           worldTick:region?.world.globalTickCounter,
           frameTick:region?.getSnapshot()?.frame.tick,
           visualTick:region?.getVisualTick?.(),
+          shadow:(()=>{const m=region?.entities.map(e=>e.cachedModel?.root?.getObjectByName?.("ocellus-boss-contact-shadow")).find(Boolean);return m?{visible:m.visible,opacity:m.material.opacity}:null;})(),
         });
       })()`,
       returnByValue: true,
     });
     const current = JSON.parse(probe.result?.value ?? "{}");
     if(current.timing?.started){
-      terminalVisualSamples.push({worldTick:current.worldTick,frameTick:current.frameTick,visualTick:current.visualTick,won:current.won});
+      terminalVisualSamples.push({worldTick:current.worldTick,frameTick:current.frameTick,visualTick:current.visualTick,won:current.won,shadow:current.shadow});
     }
     const originalEffects = [4274, 4275, 4276].every((id) => current.effects?.includes(id));
     if (current.dead && current.anim && originalEffects) observedNativeDeath = true;
@@ -1583,6 +1584,11 @@ try {
        sample.visualTick!==sample.frameTick+Math.max(0,Math.min(15,sample.worldTick-deathStart.worldTick)))||
      new Set(terminalVisualSamples.map(sample=>sample.visualTick)).size<3)
     throw Error("Terminal presentation clock did not advance independently of encounter time: "+JSON.stringify(terminalVisualSamples));
+  const earlyShadows=terminalVisualSamples.filter(s=>!s.won&&s.worldTick-deathStart.worldTick>=1&&s.worldTick-deathStart.worldTick<=9);
+  const lateShadows=terminalVisualSamples.filter(s=>!s.won&&s.worldTick-deathStart.worldTick>=12);
+  if(!earlyShadows.length||!lateShadows.length||earlyShadows.some(s=>!s.shadow?.visible||!(s.shadow.opacity>0))||
+    !lateShadows.some(s=>s.shadow&&s.shadow.opacity<earlyShadows[0].shadow.opacity))
+    throw Error("Boss native death contact shadow failed: "+JSON.stringify(terminalVisualSamples));
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-death-timing.json"),JSON.stringify({...deathTimingProof,captures:[...deathCaptures],terminalVisualSamples},null,2)+"\n");
   console.log("Ocellus NPC death validated: animation 14872, cache effects 4274/4275/4276, full 15 elapsed world ticks, and victory.");
   // Inspect the real completed attempt, not a fabricated result panel.
