@@ -225,3 +225,24 @@ test("native flame raster proof requires actual RGB changes and restores the liv
  assert.match(out,/finally\{intensity.z=original;\}/);
  assert.match(out,/countOcellusChangedPixels\(base,sample,3\)/);
 });
+
+import {patchOcellusFrameTiming} from "./patch-ocellus-viewport.mjs";
+import {summarizeFrameBenchmark} from "./ocellus-frame-benchmark.mjs";
+test("render cadence groups consecutive same-phase frames and separates submission cost",()=>{
+ const sample=(at,over={})=>({at,renderMs:2,width:800,height:600,dpr:1,tick:10,stage:"inner-void",live:true,calls:20,triangles:1000,...over});
+ const samples=[sample(0),sample(20,{renderMs:4}),sample(60,{renderMs:6}),sample(80,{stage:"after-inner",tick:30}),sample(100,{stage:"after-inner",tick:30}),sample(150,{width:390,height:720,dpr:2,tick:31,stage:"after-inner"}),sample(180,{width:390,height:720,dpr:2,tick:32,stage:"after-inner"})];
+ const out=summarizeFrameBenchmark(samples);
+ assert.equal(out.length,3);assert.equal(out[0].frames,3);assert.equal(out[0].intervals,2);
+ assert.equal(out[0].observedFps,1000/30);
+ assert.equal(out[0].renderMedianMs,4);assert.equal(out[0].renderP95Ms,6);
+ assert.equal(out[0].intervalMedianMs,20);assert.equal(out[0].intervalP95Ms,40);
+ assert.equal(out[1].intervals,1);assert.equal(out[2].intervals,1);
+ assert.throws(()=>summarizeFrameBenchmark([]),/Missing/);
+ assert.throws(()=>summarizeFrameBenchmark([sample(0),sample(0)]),/Invalid/);
+ assert.throws(()=>summarizeFrameBenchmark([sample(0),sample(1,{renderMs:-1})]),/Invalid/);
+ const patched=patchOcellusFrameTiming("      const outcome = this.render();");
+ assert.match(patched,/ocellusViewportDiagnostics\(\)&&outcome.kind==="rendered"/);
+ assert.match(patched,/const ended=window.performance.now\(\)/);
+ assert.match(patched,/samples.length<4096/);
+ assert.throws(()=>patchOcellusFrameTiming(""),/anchor changed/);
+});
