@@ -92,19 +92,45 @@ export function patchDefenderStyle(source){
 }
 export function patchMeleeDefence(source){
  return replaceOnce(source,"return Math.floor(from.currentStats.defence * prayerMultiplier) + bonuses.styleBonus + 8;",
- "return Math.floor(to.currentStats.defence * prayerMultiplier) + this.defenderStyleBonus(to) + 8;");
+ "return (to.type===UnitTypes.PLAYER?this.playerPrayerDefence(to).defence:Math.floor(to.currentStats.defence*prayerMultiplier))+this.defenderStyleBonus(to)+8;");
 }
 export function patchRangedDefence(source){
  return replaceOnce(source,"    return (to.currentStats.defence * prayerMultiplier + 9) * (to.bonuses.defence.range + 64);",
  `    if(to.type===UnitTypes.PLAYER){
-      return (Math.floor(to.currentStats.defence*prayerMultiplier)+this.defenderStyleBonus(to)+8)*(to.bonuses.defence.range+64);
+      return (this.playerPrayerDefence(to).defence+this.defenderStyleBonus(to)+8)*(to.bonuses.defence.range+64);
     }
     return (to.currentStats.defence * prayerMultiplier + 9) * (to.bonuses.defence.range + 64);`);
 }
 
+
+/** Integer prayer factors for the supported SDK prayer set. Magic prayers
+ * boost magical defence, not the ordinary Defence skill (except Augury). */
+export function prayerDefenceLevels(defence,magic,names){
+ const ordinary={"Thick Skin":5,"Rock Skin":10,"Steel Skin":15,Chivalry:20,Piety:25,Rigour:25,Augury:25};
+ const magical={"Mystic Will":5,"Mystic Lore":10,"Mystic Might":15,Augury:25};
+ let defencePct=100,magicLevel=magic;
+ for(const name of new Set(names)){
+  defencePct+=ordinary[name]??0;
+  magicLevel=Math.trunc(magicLevel*(100+(magical[name]??0))/100);
+ }
+ return {defence:Math.trunc(defence*defencePct/100),magic:magicLevel};
+}
+export function patchPrayerDefenceHelper(source){
+ const fn=prayerDefenceLevels.toString().replace("defence,magic,names)","defence:number,magic:number,names:string[])").replace("const ordinary=","const ordinary:Record<string,number>=").replace("const magical=","const magical:Record<string,number>=");
+ return replaceOnce(source,"export class Weapon extends Equipment {",fn+"\n\nexport class Weapon extends Equipment {\n  protected playerPrayerDefence(to:Unit){\n    return prayerDefenceLevels(to.currentStats.defence,to.currentStats.magic,to.prayerController?.activePrayers().map(p=>p.name)??[]);\n  }");
+}
+export function patchMagicDefence(source){
+ return replaceOnce(source,"    return (9 + to.currentStats.magic * prayerMultiplier) * (to.bonuses.defence.magic + 64);",`    if(to.type===UnitTypes.PLAYER){
+      const levels=this.playerPrayerDefence(to);
+      const effective=Math.trunc(levels.magic*7/10)+Math.trunc(levels.defence*3/10)+this.defenderStyleBonus(to)+8;
+      return effective*(to.bonuses.defence.magic+64);
+    }
+    return (9 + to.currentStats.magic * prayerMultiplier) * (to.bonuses.defence.magic + 64);`);
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const root=process.argv[2];if(!root)throw Error("Expected pinned SDK root");
- for(const [name,fn] of [["src/sdk/gear/Weapon.ts",s=>patchDefenderStyle(patchWeaponMath(s))],["src/sdk/weapons/MeleeWeapon.ts",patchMeleeDefence],["src/sdk/weapons/RangedWeapon.ts",s=>patchRangedDefence(patchRangedMath(s))],["src/content/weapons/TwistedBow.ts",patchTwistedBowMath]]){
+ for(const [name,fn] of [["src/sdk/gear/Weapon.ts",s=>patchPrayerDefenceHelper(patchDefenderStyle(patchWeaponMath(s)))],["src/sdk/weapons/MeleeWeapon.ts",patchMeleeDefence],["src/sdk/weapons/MagicWeapon.ts",patchMagicDefence],["src/sdk/weapons/RangedWeapon.ts",s=>patchRangedDefence(patchRangedMath(s))],["src/content/weapons/TwistedBow.ts",patchTwistedBowMath]]){
   const path=root+"/"+name;
   writeFileSync(path,fn(readFileSync(path,"utf8")));
  }
