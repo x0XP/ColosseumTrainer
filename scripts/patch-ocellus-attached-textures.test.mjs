@@ -24,7 +24,7 @@ test("attached effect uses UVs, index order, alpha cutout and cache texture grou
 });
 test("texture runs preserve the original draw order, including reordered indices",()=>{
  const patched=patchOcellusAttachedTextures(fixture);
- const loop=patched.slice(patched.indexOf("        for(let start"),patched.indexOf("      const effect=new"));
+ const loop=patched.slice(patched.indexOf("        for(let start"),patched.indexOf("      // Opaque and translucent triangles"));
  const body=loop.slice(0,loop.lastIndexOf("      }"));
  const geometry={groups:[],addGroup(start,count,materialIndex){this.groups.push({start,count,materialIndex})}};
  const ids=[-1,-1,-1,215,215,215,-1,-1,-1];
@@ -44,7 +44,7 @@ test("attached effects conservatively reserve active alpha groups and reject unv
 });
 test("opaque variants share material per texture and preserve original ordered triangle ranges",()=>{
  const patched=patchOcellusAttachedTextures(fixture);
- const loop=patched.slice(patched.indexOf("        for(let start"),patched.indexOf("      const effect=new"));
+ const loop=patched.slice(patched.indexOf("        for(let start"),patched.indexOf("      // Opaque and translucent triangles"));
  const body=loop.slice(0,loop.lastIndexOf("      }"));
  const geometry={groups:[],addGroup(start,count,materialIndex){this.groups.push({start,count,materialIndex})}};
  const make=()=>({transparent:true,depthWrite:true,clone:make});
@@ -70,7 +70,7 @@ test("incomplete alpha data or empty texture pixels never prove opacity",()=>{
 });
 test("unavailable texture and unknown vertex alpha keep conservative material",()=>{
  const patched=patchOcellusAttachedTextures(fixture);
- const loop=patched.slice(patched.indexOf("        for(let start"),patched.indexOf("      const effect=new"));
+ const loop=patched.slice(patched.indexOf("        for(let start"),patched.indexOf("      // Opaque and translucent triangles"));
  const body=loop.slice(0,loop.lastIndexOf("      }"));
  const geometry={groups:[],addGroup(start,count,materialIndex){this.groups.push({start,count,materialIndex})}};
  const make=()=>({transparent:true,depthWrite:true,clone:make});
@@ -89,4 +89,22 @@ test("verified attached alpha passes disable depth writes while unknown assets p
  assert.deepEqual(materials.map(m=>m.depthWrite),[true,true]);
  apply([false,true],materials);assert.deepEqual(materials.map(m=>m.depthWrite),[false,false]);
  assert.match(patched,/solid.depthWrite=true/);
+});
+
+import {consolidateAttachedRuns} from "./patch-ocellus-attached-textures.mjs";
+test("audited attached runs merge only in stable render-queue order",()=>{
+ const indices=Array.from({length:21},(_,i)=>i);
+ const groups=[0,1,0,2,1,2,0].map((materialIndex,i)=>({start:i*3,count:3,materialIndex}));
+ const materials=[{transparent:false},{transparent:true},{transparent:true}];
+ const merged=consolidateAttachedRuns(indices,groups,materials);
+ assert.deepEqual(merged.indices,[0,1,2,6,7,8,18,19,20,3,4,5,9,10,11,12,13,14,15,16,17]);
+ assert.deepEqual(merged.groups,[{start:0,count:9,materialIndex:0},{start:9,count:3,materialIndex:1},{start:12,count:3,materialIndex:2},{start:15,count:3,materialIndex:1},{start:18,count:3,materialIndex:2}]);
+ assert.equal(consolidateAttachedRuns(indices,merged.groups,materials),null);
+ assert.equal(consolidateAttachedRuns(indices,groups.slice(1),materials),null);
+ assert.equal(consolidateAttachedRuns(indices,groups,materials.slice(0,2)),null);
+ assert.equal(consolidateAttachedRuns(indices,[{start:0,count:21,materialIndex:0}],materials),null);
+ assert.equal(groups.length,7);
+ const patched=patchOcellusAttachedTextures(fixture);
+ assert.match(patched,/if\(possibleAlpha&&!DRAW_CACHE_MODEL_WIREFRAME\)/);
+ assert.match(patched,/geometry.setIndex\(consolidated.indices\)/);
 });
