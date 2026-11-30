@@ -1097,6 +1097,22 @@ try {
     return {slot:playing.slot,elapsed:playing.elapsed,loop:playing.options?.ocellusLoop===true,key:model.instanceKey,
       drawCounts:draws.map(m=>m.count),expectedCount,normalAttributes:draws.filter(m=>m.geometry.getAttribute("normal")).length,warmClaim:playing.ocellusWarmClaim===true,
       alphaPasses:draws.map(m=>({triangles:m.geometry.getIndex().count/3,transparent:m.material.transparent,depthWrite:m.material.depthWrite})),
+      sortBounds:draws.filter(m=>m.material.transparent).map(m=>{
+        const bounds=m.boundingSphere,local=m.geometry.boundingSphere;
+        const slots=Array.from(frame.active);
+        const matrix=m.matrixWorld.clone();
+        const centres=slots.map(slot=>{
+          m.getMatrixAt(slot,matrix);
+          const sphere=local?.clone().applyMatrix4(matrix);
+          return sphere?{centre:sphere.center.toArray(),radius:sphere.radius,
+            contained:bounds?bounds.center.distanceTo(sphere.center)+sphere.radius<=bounds.radius+1e-5:false}:null;
+        });
+        return {marked:m.userData.ocellusNativeTransparentBounds===true,slots,
+          centre:bounds?.center.toArray(),radius:bounds?.radius,centres,
+          singleExact:slots.length!==1||!!bounds&&!!centres[0]&&
+            Math.abs(bounds.radius-centres[0].radius)<1e-5&&
+            bounds.center.toArray().every((v,i)=>Math.abs(v-centres[0].centre[i])<1e-5)};
+      }),
       sceneryPasses:region.entities.flatMap(entity=>{
         const m=entity.cachedModel,id=m?.reference?.modelId;
         if(![62440,62357,62739,62508].includes(id)||!m?.pool?.frames?.length)return [];
@@ -1107,11 +1123,16 @@ try {
   const fragmentStart=fragmentAtStart.result?.value;
   if(!fragmentStart||!fragmentStart.loop||fragmentStart.slot<0||!Number.isFinite(fragmentStart.elapsed)||fragmentStart.elapsed<.64||!fragmentStart.drawCounts?.length||fragmentStart.drawCounts.some(n=>n!==fragmentStart.expectedCount)||fragmentStart.normalAttributes!==0||!fragmentStart.warmClaim)throw Error("Native outer fragment continuous loop not active: "+JSON.stringify(fragmentStart));
   const validPass=p=>Number.isInteger(p.triangles)&&p.triangles>0&&p.depthWrite===!p.transparent;
+  if(!fragmentStart.sortBounds?.length||fragmentStart.sortBounds.some(b=>!b.marked||
+    !b.slots.length||!Number.isFinite(b.radius)||b.radius<0||!b.singleExact||
+    b.centre?.length!==3||!b.centre.every(Number.isFinite)||
+    b.centres?.length!==b.slots.length||b.centres.some(c=>!c?.contained)))
+    throw Error("Native transparent fragment has stale depth-sort bounds: "+JSON.stringify(fragmentStart.sortBounds));
   if(!fragmentStart.alphaPasses?.length||!fragmentStart.alphaPasses.every(validPass)||
      ![62357,62739,62508].every(id=>fragmentStart.sceneryPasses?.some(s=>s.id===id&&s.passes.length>0&&s.passes.every(validPass))))
     throw Error("Native scenery/fragment alpha pass proof failed: "+JSON.stringify(fragmentStart));
   if(fragmentStart.sceneryPasses.some(s=>s.id===62440)||[62357,62739].some(id=>fragmentStart.sceneryPasses.find(s=>s.id===id)?.height!==.5))throw Error("Native censer assembly vertical placement failed");
-  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-instanced-alpha-passes.json"),JSON.stringify({fragment:fragmentStart.alphaPasses,scenery:fragmentStart.sceneryPasses},null,2)+"\n");
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-instanced-alpha-passes.json"),JSON.stringify({fragment:fragmentStart.alphaPasses,scenery:fragmentStart.sceneryPasses,sortBounds:fragmentStart.sortBounds},null,2)+"\n");
   let route;
   for(let i=0;i<100;i++){
     await sleep(100);
