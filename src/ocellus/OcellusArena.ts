@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { cliffLipDistances } from "./OcellusCliffLip";
 import { floorLighting } from "./OcellusFloorLighting";
-import { bossShadowLift, bossDeathShadow, flameGlowScale, SHADOW_PADDING_TILES, SHADOW_RAY_X, SHADOW_RAY_Z, stoneGrade, cliffFacetExposure, rimReflectionPixels, environmentLightAt, fragmentLight, playerContactPosition, nativeRockHeightAssignment, backdropCutOrigin } from "./OcellusArenaLighting";
+import { bossShadowLift, bossDeathShadow, flameGlowScale, SHADOW_PADDING_TILES, SHADOW_RAY_X, SHADOW_RAY_Z, stoneGrade, cliffFacetExposure, rimReflectionPixels, environmentLightAt, fragmentLight, playerContactPosition, nativeRockHeightAssignment, backdropCutOrigin, holeReflectionStrength } from "./OcellusArenaLighting";
 import { starfieldLevels } from "./OcellusStarfield";
 import {
   CacheRenderInstancedModel, CacheRenderReferences,
@@ -138,7 +138,7 @@ const REFLECTION_PADDING=2;
 let rimReflectionData:ReturnType<typeof rimReflectionPixels>|undefined;
 function makeRimReflectionTexture():THREE.DataTexture{
  const data=rimReflectionData??=rimReflectionPixels(BOARD_WIDTH,BOARD_HEIGHT,REFLECTION_PADDING,12,
-   voidRimSegments(floorMask(true)),voidRimSegments(floorMask(false)));
+   voidRimSegments(floorMask(true)),voidRimSegments(floorMask(false)),HOLE_TILES.map(tile=>({x:tile.x+.5,z:tile.y-.5})));
  // Each attempt owns its GPU texture and a separate upload buffer.
  const texture=new THREE.DataTexture(data.pixels.slice(),data.width,data.height,THREE.RGBAFormat);
  texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearFilter;
@@ -148,6 +148,7 @@ type ArenaLightUniforms={
  rimField:{value:THREE.DataTexture};
  environment:{value:THREE.Vector3};
  flamePosition:{value:THREE.Vector3};
+ holeReflection:{value:number};
  innerFragment:{value:THREE.Vector4};
  outerFragment:{value:THREE.Vector4};
  playerContact:{value:THREE.Vector3};
@@ -174,17 +175,21 @@ function addFragmentLighting(shader:{uniforms:Record<string,THREE.IUniform>;vert
 function addEnvironmentLighting(shader:{uniforms:Record<string,THREE.IUniform>;vertexShader:string;fragmentShader:string},lights:ArenaLightUniforms){
  shader.uniforms.ocellusRimField=lights.rimField;
  shader.uniforms.ocellusEnvironment=lights.environment;
+ shader.uniforms.ocellusHoleReflection=lights.holeReflection;
  shader.vertexShader="varying vec3 ocellusReceiver;\n"+shader.vertexShader.replace("#include <begin_vertex>",`#include <begin_vertex>
    ocellusReceiver=position-vec3(0.,${GROUND_OVERLAY_Y.toFixed(6)},0.);`);
  shader.fragmentShader=`varying vec3 ocellusReceiver;
  uniform sampler2D ocellusRimField;
  uniform vec3 ocellusEnvironment;
+ uniform float ocellusHoleReflection;
  `+appendArenaLighting(shader.fragmentShader,`vec2 rimUV=(ocellusReceiver.xz+vec2(${REFLECTION_PADDING.toFixed(1)},${(REFLECTION_PADDING+1).toFixed(1)}))
      /vec2(${(BOARD_WIDTH+2*REFLECTION_PADDING).toFixed(1)},${(BOARD_HEIGHT+2*REFLECTION_PADDING).toFixed(1)});
    vec2 rimMargin=min(rimUV,1.-rimUV);
    float rimInside=smoothstep(0.,.02,min(rimMargin.x,rimMargin.y));
-   vec2 rimField=texture2D(ocellusRimField,clamp(rimUV,0.,1.)).rg;
-   float reflected=dot(rimField,ocellusEnvironment.xy)*rimInside;
+   vec3 rimField=texture2D(ocellusRimField,clamp(rimUV,0.,1.)).rgb;
+   float floodReflection=clamp(dot(rimField.rg,ocellusEnvironment.xy),0.,1.);
+   float holeLight=rimField.b*ocellusHoleReflection;
+   float reflected=(floodReflection+(1.-floodReflection)*holeLight)*rimInside;
    float reliefFade=1.-smoothstep(.02,.8,abs(ocellusReceiver.y));
    diffuseColor.rgb+=vec3(.037,.008,.063)*reflected*reliefFade;
  `);
@@ -239,7 +244,7 @@ async function loadNativeFoundation(lights:ArenaLightUniforms): Promise<{ mesh: 
     addEnvironmentLighting(shader,lights);
     nativeRockDepth(shader);
   };
-  material.customProgramCacheKey=()=>"ocellus-native-foundation-depth-v5";
+  material.customProgramCacheKey=()=>"ocellus-native-foundation-depth-v6";
   const mesh = new THREE.Mesh(geo,material);
   mesh.name = "ocellus-native-rock-foundation";
   return { mesh, backingTiles: data.backingTiles, sample:nativeCliffSampler(data.positions,data.vertexColors),nativePositions:data.positions };
@@ -326,7 +331,7 @@ function stoneLightingMaterial(lighting: THREE.Texture,lights:ArenaLightUniforms
     addEnvironmentLighting(shader,lights);
     shader.fragmentShader=shader.fragmentShader.replace("warmth * warmth;","warmth * warmth * ocellusEnvironment.z;");
   };
-  material.customProgramCacheKey=()=>"ocellus-stone-lighting-v4";
+  material.customProgramCacheKey=()=>"ocellus-stone-lighting-v5";
   return material;
 }
 
@@ -423,6 +428,7 @@ class ArenaModel implements Model {
   private lighting?: THREE.Texture;
   private readonly lights:ArenaLightUniforms={rimField:{value:makeRimReflectionTexture()},environment:{value:new THREE.Vector3(0,0,1)},
     flamePosition:{value:new THREE.Vector3(initialFlameAnchor.x,initialFlameAnchor.y,initialFlameAnchor.z)},
+    holeReflection:{value:holeReflectionStrength("lead-in")},
     innerFragment:{value:new THREE.Vector4(0,0,0,1)},outerFragment:{value:new THREE.Vector4(0,0,0,1)},
     playerContact:{value:new THREE.Vector3(0,0,0)}};
   private readonly contactMap=contactTexture();
@@ -570,6 +576,7 @@ class ArenaModel implements Model {
     const sceneryTick=this.readSceneryTick();
     const flame=environmentLightAt("lead-in",sceneryTick,progress).flame;
     this.lights.environment.value.set(light.inner,light.outer,flame);
+    this.lights.holeReflection.value=holeReflectionStrength(state.frame.stage);
     const player=this.playerPosition();
     this.backdropCut.value.set(...backdropCutOrigin(player));
     this.lights.playerContact.value.set(...playerContactPosition(player,state.playerHp));
