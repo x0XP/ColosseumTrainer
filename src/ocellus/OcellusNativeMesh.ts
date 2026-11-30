@@ -225,3 +225,15 @@ export function indexNativeStone(positions:Float32Array,colours:Float32Array,lip
  const indices=unique.length<=65535?new Uint16Array(sourceIndices):new Uint32Array(sourceIndices);
  return {positions:points,colours:rgb,lipDistances,indices};
 }
+
+/** Cache only immutable prepared CPU data. Each consumer receives a
+ * fresh typed-array copy, so GPU disposal or edits cannot corrupt a retry. */
+export function createNativeStoneCache(){
+ const cache=new WeakMap<readonly number[],ReturnType<typeof indexNativeStone>>();
+ return (source:readonly number[],prepare:()=>ReturnType<typeof indexNativeStone>)=>{
+  let indexed=cache.get(source);
+  if(!indexed){indexed=prepare();cache.set(source,indexed);}
+  return {positions:indexed.positions.slice(),colours:indexed.colours.slice(),
+   lipDistances:indexed.lipDistances?.slice(),indices:indexed.indices.slice()};
+ };
+}
