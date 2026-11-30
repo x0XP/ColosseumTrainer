@@ -73,7 +73,7 @@ test("arena shader composes map, vertex colour, base shadow, reflections and cli
  // The installed Three.js MeshBasic shader is the actual production anchor.
  const ShaderLib=threeShaderLib;
  const shader={vertexShader:ShaderLib.basic.vertexShader,fragmentShader:ShaderLib.basic.fragmentShader,uniforms:{}};
- const lights={rimField:{value:1},environment:{value:2},innerFragment:{value:3},outerFragment:{value:4},playerContact:{value:5},holeReflection:{value:.36}};
+ const lights={rimField:{value:1},environment:{value:2},innerFragment:{value:3},outerFragment:{value:4},playerContact:{value:5},holeReflection:{value:.36},explosion:{value:6}};
  shader.fragmentShader=shader.fragmentShader.replace("#include <color_fragment>","#include <color_fragment>\n// native shadow and lip");
  api.addEnvironmentLighting(shader,lights);api.nativeRockDepth(shader);
  let previous=-1;
@@ -82,6 +82,8 @@ test("arena shader composes map, vertex colour, base shadow, reflections and cli
  }
  assert.equal(shader.uniforms.ocellusInnerFragment,lights.innerFragment);
  assert.equal(shader.uniforms.ocellusHoleReflection,lights.holeReflection);
+ assert.equal(shader.uniforms.ocellusExplosion,lights.explosion);
+ assert.ok(shader.fragmentShader.includes("vec3(.037,.008,.063)*fragmentReflection(ocellusExplosion)"));
  assert.ok(shader.fragmentShader.includes("float holeLight=rimField.b*ocellusHoleReflection;"));
  assert.ok(shader.fragmentShader.includes("floodReflection+(1.-floodReflection)*holeLight"));
  const flood={vertexShader:ShaderLib.basic.vertexShader,fragmentShader:ShaderLib.basic.fragmentShader,uniforms:{}};
@@ -109,7 +111,7 @@ test("native stone illumination shares the posed flame anchor without changing t
  assert.ok(a.fragmentShader.includes("mix(.65, flamePosition.y, smoothstep(.45, 1.4, h))"));
  assert.ok(a.fragmentShader.includes("stonePosition.xz - flamePosition.xz"));
  assert.ok(a.fragmentShader.includes("warmth * warmth * ocellusEnvironment.z;"));
- assert.equal(first.customProgramCacheKey(),"ocellus-stone-lighting-v5");
+ assert.equal(first.customProgramCacheKey(),"ocellus-stone-lighting-v6");
  assert.ok(a.fragmentShader.includes("texture2D(stoneShadow, clamp(contactUv, 0., 1.)).a"));
  assert.ok(a.fragmentShader.includes("mix(directionalShade,vec3(48.,45.,41.)/255.,contactCoverage)"));
  assert.ok(a.fragmentShader.includes("pow((shadeSrgb + .055)/1.055,vec3(2.4))"));
