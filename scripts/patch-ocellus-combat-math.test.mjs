@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalHitChance,successfulDamage,twistedBowPercent,patchWeaponMath,patchRangedMath,patchTwistedBowMath} from "./patch-ocellus-combat-math.mjs";
+import {normalHitChance,successfulDamage,twistedBowPercent,patchWeaponMath,patchRangedMath,patchTwistedBowMath,patchDefenderStyle,patchMeleeDefence,patchRangedDefence} from "./patch-ocellus-combat-math.mjs";
 
 test("normal hit chance matches enumeration of every inclusive attack/defence pair",()=>{
  for(let attack=0;attack<=25;attack++)for(let defence=0;defence<=25;defence++){
@@ -64,4 +64,34 @@ test("patched base weapon distinguishes failed accuracy, minimum hit and guarant
  assert.equal(w._rollAttack(from,target,{}),1);assert.equal(w.lastHitHit,true);
  target.incomingAttackRollModifiers=()=>({guaranteedHit:true,maxDamage:true});
  assert.equal(w._rollAttack(from,target,{}),20);
+});
+
+test("defence bonus reads the target style and is absent for NPCs and unarmed players",()=>{
+ const s="class Weapon {\n  grantXp(from: Unit, to: Unit) {\n}\n}";
+ const body=patchDefenderStyle(s).replace("protected defenderStyleBonus(to:Unit):number","defenderStyleBonus(to)").replaceAll(": Unit","");
+ const E={DEFENSIVE:"defensive",LONGRANGE:"longrange",CONTROLLED:"controlled",STAB:"stab"};
+ const W=new Function("UnitTypes","AttackStyle",body+"\nreturn Weapon;")({PLAYER:1},E);
+ const weapon=new W();
+ for(const [style,expected] of [["defensive",3],["longrange",3],["controlled",1],["stab",1],["rapid",0],["accurate",0]]){
+  const target={type:1,equipment:{weapon:{attackStyle:()=>style}}};
+  assert.equal(weapon.defenderStyleBonus(target),expected);
+  assert.equal(weapon.defenderStyleBonus({...target,type:2}),0);
+ }
+ assert.equal(weapon.defenderStyleBonus({type:1,equipment:{}}),0);
+});
+test("melee defence uses the defender's boosted level and style, not the attacker's",()=>{
+ const s="return Math.floor(from.currentStats.defence * prayerMultiplier) + bonuses.styleBonus + 8;";
+ const roll=new Function("from","to","prayerMultiplier","bonuses",patchMeleeDefence(s));
+ const ctx={defenderStyleBonus:()=>3};
+ assert.equal(roll.call(ctx,{currentStats:{defence:300}},{currentStats:{defence:99}},1.25,{styleBonus:1}),134);
+ assert.equal(roll.call(ctx,{currentStats:{defence:1}},{currentStats:{defence:99}},1,{styleBonus:0}),110);
+});
+test("ranged player defence is integer-rounded and NPC calculation is unchanged",()=>{
+ const s="    return (to.currentStats.defence * prayerMultiplier + 9) * (to.bonuses.defence.range + 64);";
+ const roll=new Function("to","prayerMultiplier","UnitTypes",patchRangedDefence(s));
+ const ctx={defenderStyleBonus:()=>3};
+ const target={type:1,currentStats:{defence:99},bonuses:{defence:{range:36}}};
+ assert.equal(roll.call(ctx,target,1.25,{PLAYER:1}),13400);
+ assert.equal(roll.call(ctx,target,1,{PLAYER:1}),11000);
+ assert.equal(roll.call(ctx,{...target,type:2},1,{PLAYER:1}),10800);
 });
