@@ -48,3 +48,12 @@ test("censer glow centres on the recovered upper flame in the map orientation",(
  expect(rotated.y).toBeCloseTo(a.y);
  expect(rotated.z).toBeCloseTo(a.z);
 });
+
+test("censer glow uses the posed local centre without changing the original fixture",()=>{
+ const fixture=OCELLUS_CENSER_FIXTURES[1];
+ const p=censerGlowAnchor(fixture,{x:.125,y:1.75,z:-.0625});
+ expect(p.x).toBeCloseTo(8.5625);
+ expect(p.y).toBeCloseTo(2.25);
+ expect(p.z).toBeCloseTo(7.625);
+ expect(fixture.tile).toEqual({x:8,y:8});
+});
