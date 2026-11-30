@@ -619,7 +619,7 @@ export class OcellusNativeFixture extends Entity {
 }
 
 export class OcellusFloorHole extends Entity {
-  constructor(region: Region, at: Tile, private readonly stage: () => string) {
+  constructor(region: Region, at: Tile, private readonly stage: () => string,private readonly readTick:()=>number=()=>0) {
     super(region, at);
   }
   override get collisionType(): CollisionType { return CollisionType.NONE; }
@@ -629,6 +629,9 @@ export class OcellusFloorHole extends Entity {
   override visible(): boolean { return this.stage() !== "outer-void"; }
   override draw(): void { /* FloorTile paints the 2D hole below. */ }
   override create3dModel(): Model {
-    return CacheRenderInstancedModel.forRenderable(this, CacheRenderReferences.model(62508));
+    // The existing native model/sequence remain unchanged. Supply a logical
+    // age even when the outer flood hides this actor for several ticks.
+    const options={onSpotAnimComplete:()=>{},ocellusSceneryAge:(progress:number)=>(this.readTick()+Math.max(0,Math.min(1,Number.isFinite(progress)?progress:0)))*.6};
+    return CacheRenderInstancedModel.forRenderable(this, CacheRenderReferences.model(62508),options);
   }
 }
