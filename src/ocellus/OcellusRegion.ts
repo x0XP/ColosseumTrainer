@@ -265,12 +265,30 @@ export class OcellusBoss extends Mob {
 
 export class OcellusRift extends Mob {
   private burstAt:number|null=null;
+  private combatKillReserved=false;
+  private combatKillFinalized=false;
+  /** Logical kill precedes despawn; reward is consumed once at SDK death. */
+  reserveCombatKill(remove:()=>boolean):void {
+    if(this.combatKillReserved||this.combatKillFinalized||this.burstAt!=null||this.dying!==-1||this.currentStats.hitpoint>0)return;
+    this.combatKillReserved=remove();
+    if(this.combatKillReserved)this.retirePendingCombatHits();
+  }
+  consumeCombatKill(remove:()=>boolean):boolean {
+    if(this.combatKillFinalized||this.burstAt!=null)return false;
+    this.combatKillFinalized=true;
+    const killed=this.combatKillReserved||remove();
+    if(killed)this.retirePendingCombatHits();
+    return killed;
+  }
+  private retirePendingCombatHits():void {
+    this.incomingProjectiles=this.incomingProjectiles.filter(p=>p.remainingDelay<=0);
+  }
   markDetonation(tick:number):void {
     this.burstAt=tick;
     // The simulator has removed this Rift from combat. Preserve hitsplats
     // that already landed, but discard later combat callbacks during the
     // native despawn sequence. Region-owned flight graphics may finish.
-    this.incomingProjectiles=this.incomingProjectiles.filter(p=>p.remainingDelay<=0);
+    this.retirePendingCombatHits();
   }
   /** Killed rifts hide their charge immediately. The burst itself has one
    * full-charge frame, even though the logical rift is no longer alive. */
@@ -302,7 +320,7 @@ export class OcellusRift extends Mob {
     }
     return super.incomingAttackRollModifiers(attack);
   }
-  override canBeAttacked() { return this.dying === -1; }
+  override canBeAttacked() { return this.dying === -1 && this.currentStats.hitpoint > 0; }
   override drawHPBar(
     context: OffscreenCanvasRenderingContext2D,
     scale: number,
@@ -512,8 +530,16 @@ export class OcellusRegion extends Region {
     return null;
   }
 
+  /** Older NPCs' incoming queues may already have settled before the boss
+   * turn. Do not erupt a Rift whose lethal hit has already landed. This
+   * preserves SDK death animation/countdown order and the later reward. */
+  reconcileResolvedRiftKills():void {
+    for(const rift of this.riftMobs.values())rift.reserveCombatKill(()=>this.sim.removeRift(rift.riftId));
+  }
+
   runEncounterTick() {
     if (!this.player || !this.boss || this.view.result !== null) return;
+    this.reconcileResolvedRiftKills();
     const upcoming=this.sim.upcoming();
     const startPosition=this.tickStartTile?.tick===upcoming.tick?this.tickStartTile.tile:this.player.location;
     this.tickStartTile=null;
@@ -678,7 +704,7 @@ export class OcellusRegion extends Region {
       this.victoryTicksLeft = OCELLUS_VICTORY_COUNTDOWN;
       this.updateView();
     } else if (unit instanceof OcellusRift) {
-      const destroyed = this.sim.removeRift(unit.riftId);
+      const destroyed = unit.consumeCombatKill(()=>this.sim.removeRift(unit.riftId));
       if (destroyed) unit.playAnimation(OCELLUS_ASSETS.npcs.voidRift.animations.death);
       this.riftMobs.delete(unit.riftId);
       // Destroying a living Void Rift empowers its killer with an immediate
