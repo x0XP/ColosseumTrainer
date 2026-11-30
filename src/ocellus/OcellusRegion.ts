@@ -29,7 +29,7 @@ import { drawNativeOverheadIcon, drawRiftChargeBar, drawNativeNpcHealth } from "
 import { specialTellSpotId,fragmentVisibleAt,terminalFloorMarkerVisible } from "./OcellusVisualCues";
 import {OcellusCueClock} from "./OcellusCueClock";
 import {preloadOcellusServerSounds} from "./OcellusAudio";
-import { presentationAt, OCELLUS_DEATH_TICKS, OCELLUS_VICTORY_COUNTDOWN, OCELLUS_DEATH_EFFECTS, RIFT_CHARGE_TICKS, RIFT_DESPAWN_TICKS, RIFT_DETONATE_COUNTDOWN, riftBurstVisual, areaCueVolume, visualTickAt } from "./OcellusPresentation";
+import { presentationAt, OCELLUS_DEATH_TICKS, OCELLUS_VICTORY_COUNTDOWN, OCELLUS_DEATH_EFFECTS, RIFT_CHARGE_TICKS, RIFT_DESPAWN_TICKS, RIFT_DETONATE_COUNTDOWN, riftBurstVisual, areaCueVolume, visualTickAt, sceneryTickAt } from "./OcellusPresentation";
 import type { Effect, FightStats, FrameResult, GamePrayer, Orb, Mark } from "./Phase4Simulation";
 import { appendOcellusGameMessage } from "./OcellusGameMessages";
 import type { OcellusGameMessage } from "./OcellusGameMessages";
@@ -437,6 +437,7 @@ export class OcellusRegion extends Region {
   private lastCause: string | null = null;
   private chat: readonly OcellusGameMessage[] = [];
   private victoryTicksLeft: number | null = null;
+  private sceneryStartTick=0;
 
 
   drawOcellusMinimap(ctx:OffscreenCanvasRenderingContext2D,rotation=0,interpolate=false):void {
@@ -454,6 +455,7 @@ export class OcellusRegion extends Region {
   readonly subscribe = (callback: () => void) => { this.listeners.add(callback); return () => { this.listeners.delete(callback); }; };
   readonly getSnapshot = () => this.view;
   readonly getVisualTick = () => visualTickAt(this.view.frame.tick,this.victoryTicksLeft,this.view.result==="won");
+  readonly getSceneryTick = () => sceneryTickAt(this.world?.globalTickCounter??0,this.sceneryStartTick);
   private notify(next: OcellusView) {
     this.view = Object.freeze(next);
     for (const callback of Array.from(this.listeners)) callback();
@@ -479,6 +481,7 @@ export class OcellusRegion extends Region {
   }
 
   override initialiseRegion() {
+    this.sceneryStartTick=this.world?.globalTickCounter??0;
     this.sim = new Phase4Simulation(attemptSeed(this.fixedSeed));
     this.cueClock?.reset();
     this.movementFrame=null;
@@ -502,13 +505,13 @@ export class OcellusRegion extends Region {
       else this.addEntity(new OcellusMovementBlocker(this, at));
     }
     // Overlay scenery never changes collision/pathing or boss mechanics.
-    this.addEntity(new OcellusArena(this, () => this.getSnapshot(),()=>player.getPerceivedLocation(0),this.getVisualTick));
+    this.addEntity(new OcellusArena(this, () => this.getSnapshot(),()=>player.getPerceivedLocation(0),this.getVisualTick,this.getSceneryTick));
     this.addEntity(new OcellusSpotEffect(this, "inner-orb", () => this.getSnapshot(),this.getVisualTick));
     this.addEntity(new OcellusSpotEffect(this, "outer-orb", () => this.getSnapshot(),this.getVisualTick));
     this.addEntity(new OcellusSpotEffect(this, "explosion", () => this.getSnapshot(),this.getVisualTick));
     // The recovered native map places both fixtures at the censer tile.
     for (const fixture of OCELLUS_CENSER_FIXTURES) this.addEntity(new OcellusNativeFixture(this, fixture));
-    for (const at of HOLE_TILES) this.addEntity(new OcellusFloorHole(this, at, () => this.getSnapshot().frame.stage,this.getVisualTick));
+    for (const at of HOLE_TILES) this.addEntity(new OcellusFloorHole(this, at, () => this.getSnapshot().frame.stage,this.getSceneryTick));
     const boss = new OcellusBoss(this, BOSS_ANCHOR, { aggro: player });
     // Unit's constructor resets currentStats.hitpoint to the max after
     // setStats(). P4 begins at roughly one quarter of the full fight pool.
