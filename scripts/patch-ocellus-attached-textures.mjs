@@ -29,6 +29,29 @@ export function partitionAttachedAlpha(payload,alphas){
   if(vertex>=0&&vertex<possible.length)possible[vertex]=true;
  return possible;
 }
+/** Stable partition by the renderer's existing opaque/transparent queues.
+ * Merge adjacent same-material runs within each queue, without changing
+ * the relative order of any triangles inside either queue. */
+export function consolidateAttachedRuns(indices,groups,materials){
+ if(!groups.length||groups.some(g=>!materials[g.materialIndex]))return null;
+ let offset=0;
+ for(const g of groups){
+  if(g.start!==offset||g.count<=0||g.count%3!==0)return null;
+  offset+=g.count;
+ }
+ if(offset!==indices.length)return null;
+ const ordered=[...groups.filter(g=>!materials[g.materialIndex].transparent),...groups.filter(g=>materials[g.materialIndex].transparent)];
+ const merged=[],output=[];
+ for(const g of ordered){
+  const start=output.length;
+  for(let i=g.start;i<g.start+g.count;i++)output.push(indices[i]);
+  const last=merged[merged.length-1];
+  if(last?.materialIndex===g.materialIndex)last.count+=g.count;
+  else merged.push({start,count:g.count,materialIndex:g.materialIndex});
+ }
+ return merged.length<groups.length?{indices:output,groups:merged}:null;
+}
+
 export function patchOcellusAttachedTextures(source){
  const original=`      geometry.setIndex(spotPayload.indices ?? []);
       const effect = new THREE.Mesh(
@@ -85,6 +108,16 @@ export function patchOcellusAttachedTextures(source){
           const run=geometry.groups[geometry.groups.length-1];
           if(run?.materialIndex===materialIndex)run.count+=3;
           else geometry.addGroup(start,3,materialIndex);
+        }
+      }
+      // Opaque and translucent triangles already render in separate queues.
+      // Consolidate only audited effects, retaining per-queue face order.
+      if(possibleAlpha&&!DRAW_CACHE_MODEL_WIREFRAME){
+        const consolidated=(${consolidateAttachedRuns.toString().replace("function consolidateAttachedRuns(indices,groups,materials)","function consolidateAttachedRuns(indices:readonly number[],groups:Array<{start:number;count:number;materialIndex:number}>,materials:THREE.MeshBasicMaterial[])").replace("const merged=[],output=[];","const merged:Array<{start:number;count:number;materialIndex:number}>=[],output:number[]=[];")})(indices,geometry.groups,materials);
+        if(consolidated){
+          geometry.setIndex(consolidated.indices);
+          geometry.clearGroups();
+          for(const group of consolidated.groups)geometry.addGroup(group.start,group.count,group.materialIndex);
         }
       }
       const effect=new THREE.Mesh(geometry,materials.length>1?materials:materials[0]);
