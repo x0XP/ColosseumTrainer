@@ -345,7 +345,26 @@ function drawsOf(frame: AnimationFrameMesh)`);
  return next;
 }
 
+
+/** These fixed map objects and floor cue layers have at most three live
+ * instances per pool. Allow 16 slots for warmup and replacement overlap.
+ * Do not constrain NPC, player, projectile or other shared model pools. */
+export function nativePoolCapacity(reference,requested){
+ const scoped=reference.kind==="model"&&[62357,62739,62508].includes(reference.modelId)||
+   reference.kind==="spotAnim"&&[4309,4310,4311,4312,4339].includes(reference.spotAnims[0]?.id);
+ return scoped?Math.min(requested,16):requested;
+}
+export function patchOcellusNativePoolCapacity(source){
+ let next=source;
+ const replace=(a,b)=>{if(next.split(a).length!==2)throw Error("Pinned native pool capacity anchor changed: "+a);next=next.replace(a,b);};
+ replace("const DEFAULT_MAX_INSTANCES = 256;","const DEFAULT_MAX_INSTANCES = 256;\n"+nativePoolCapacity.toString().replace("reference,requested)","reference:CacheRenderReference,requested:number)"));
+ replace("        capacity: this.maxInstances,","        capacity: nativePoolCapacity(this.reference,this.maxInstances),");
+ replace("new THREE.InstancedMesh(geometry, meshMaterial, this.maxInstances)","new THREE.InstancedMesh(geometry, meshMaterial, pool!.capacity)");
+ replace("index < this.maxInstances; index++","index < pool!.capacity; index++");
+ return next;
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const file=process.argv[2];if(!file)throw Error("Expected SDK CacheRenderInstancedModel.ts");
- writeFileSync(file,patchOcellusTransparentBounds(patchOcellusSceneryAge(patchOcellusPoolShaderRoot(patchOcellusInstancedAlphaPasses(patchOcellusColdPoolDraw(patchOcellusWarmPools(patchOcellusInstanceGeometry(patchOcellusSpotLoop(patchOcellusPosedAlpha(patchOcellusSpotAge(patchOcellusInstancedFrames(readFileSync(file,"utf8")))))))))))));
+ writeFileSync(file,patchOcellusNativePoolCapacity(patchOcellusTransparentBounds(patchOcellusSceneryAge(patchOcellusPoolShaderRoot(patchOcellusInstancedAlphaPasses(patchOcellusColdPoolDraw(patchOcellusWarmPools(patchOcellusInstanceGeometry(patchOcellusSpotLoop(patchOcellusPosedAlpha(patchOcellusSpotAge(patchOcellusInstancedFrames(readFileSync(file,"utf8"))))))))))))));
 }
