@@ -73,15 +73,32 @@ export function rimReflection(x:number,z:number,edges:readonly LightEdge[]):numb
  return t*t*(3-2*t);
 }
 /** The two channels correspond to inner/outer geometry. Sample at pixel
- * centres; the alpha channel is opaque and the unused blue channel is zero. */
+ * centres; the alpha channel is opaque and the blue channel holds the permanent-hole rim field. */
+/** Cache model 62508 has a bind-pose radius of 57/128 tiles.
+ * Restrict the approximate reflected light to the outer rim, not its
+ * dark centre. Hole centres are supplied in receiver-space coordinates. */
+export function holeReflection(x:number,z:number,holes:readonly LightPoint[]):number{
+ let amount=0;
+ for(const hole of holes){
+  const distance=Math.hypot(x-hole.x,z-hole.z);
+  const t=Math.max(0,1-Math.abs(distance-57/128)/.35);
+  amount=Math.max(amount,t*t*(3-2*t));
+ }
+ return amount;
+}
+/** Match the native hole actors: hidden by outer flood, not inner flood. */
+export function holeReflectionStrength(stage:string):number{
+ return stage==="outer-void"?0:.36;
+}
+
 export function rimReflectionPixels(width:number,height:number,padding:number,pixelsPerTile:number,
- inner:readonly LightEdge[],outer:readonly LightEdge[]){
+ inner:readonly LightEdge[],outer:readonly LightEdge[],holes:readonly LightPoint[]=[]){
  const w=(width+2*padding)*pixelsPerTile,h=(height+2*padding)*pixelsPerTile;
  const pixels=new Uint8Array(w*h*4);
  for(let py=0;py<h;py++)for(let px=0;px<w;px++){
   const x=(px+.5)/pixelsPerTile-padding,z=(py+.5)/pixelsPerTile-padding-1,i=(py*w+px)*4;
   pixels[i]=Math.round(255*rimReflection(x,z,inner));
-  pixels[i+1]=Math.round(255*rimReflection(x,z,outer));pixels[i+3]=255;
+  pixels[i+1]=Math.round(255*rimReflection(x,z,outer));pixels[i+2]=Math.round(255*holeReflection(x,z,holes));pixels[i+3]=255;
  }
  return {width:w,height:h,pixels};
 }
