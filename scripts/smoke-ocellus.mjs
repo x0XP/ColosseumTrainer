@@ -1812,6 +1812,20 @@ try {
       (triangles!==null&&mesh.triangles!==triangles)||(coloured?mesh.colourVertices!==mesh.vertices:mesh.colourVertices!==0)||
       mesh.side!==(["ocellus-native-backdrop","ocellus-native-surrounding","ocellus-native-rock-foundation","ocellus-native-curb","ocellus-native-flat-floor"].includes(name)?0:2);
   }))throw Error("Native runtime scenery geometry proof failed: "+JSON.stringify(scenery));
+  // These two surfaces now share only exact Float32 position/colour pairs.
+  // Verify the actual WebGL buffer sizes as well as unchanged triangle counts.
+  const indexedStoneProof=[
+    ["ocellus-native-curb",curb.positions.length/3],
+    ["ocellus-native-flat-floor",flatFloor.positions.length/3],
+  ].map(([name,originalVertices])=>{
+    const mesh=scenery.find(item=>item.name===name);
+    const originalBytes=originalVertices*24;
+    if(!mesh||mesh.indexCount!==originalVertices||mesh.vertices>=originalVertices||
+      mesh.bufferBytes!==mesh.vertices*24+originalVertices*2||mesh.bufferBytes>=originalBytes)
+      throw Error("Native stone lossless indexing allocation failed: "+JSON.stringify(mesh));
+    return {...mesh,originalVertices,originalBytes,savedBytes:originalBytes-mesh.bufferBytes};
+  });
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-indexed-stone-proof.json"),JSON.stringify(indexedStoneProof,null,2)+"\n");
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-runtime-scenery.json"),JSON.stringify(scenery,null,2)+"\n");
   const rockPrograms=perf.metrics.nativeRockPrograms;
   if(rockPrograms?.length!==1||rockPrograms.some(p=>p.linked!==true))throw Error("Native rock shader failed to link: "+JSON.stringify(rockPrograms)+"\n"+consoleErrors.filter(e=>/shader|webglprogram/i.test(e)).join("\n"));
