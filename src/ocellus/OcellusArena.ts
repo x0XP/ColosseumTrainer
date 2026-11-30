@@ -489,6 +489,9 @@ class ArenaModel implements Model {
     this.flameGlow.position.set(glowAnchor.x,GROUND_OVERLAY_Y+glowAnchor.y,glowAnchor.z);
     this.root.add(this.bossShadow,this.flameGlow);
     this.root.name="ocellus-arena";
+    // The shader-only maps are not exposed as material.map. Publish their
+    // attempt-owned references to the SDK preloader, never global storage.
+    this.root.userData.ocellusWarmTextures=[this.lights.rimField.value];
     // Local browser diagnostics can isolate stone illumination without
     // changing animation, the sprite, or the actual gameplay state.
     if(window.location.hostname==="127.0.0.1"&&window.location.search==="?ocellus-ci=1"){
@@ -503,7 +506,10 @@ class ArenaModel implements Model {
     const bakedFloor=stoneFloorMesh(this.floorTexture);
     this.root.add(bakedFloor, this.inner, this.outer);
     const lightingReady=loadArenaShadowPositions(new URL("osrs-assets/ocellus-native-censer-shadow.json",document.baseURI).href).then(positions=>{
-      if(!this.destroyed)this.lighting=floorLighting(positions);
+      if(!this.destroyed){
+        this.lighting=floorLighting(positions);
+        this.root.userData.ocellusWarmTextures.push(this.lighting);
+      }
       return this.lighting;
     });
     this.flatFloorReady=lightingReady.then(async lighting=>{
@@ -637,6 +643,7 @@ class ArenaModel implements Model {
       else material.dispose();
     });
     this.root.clear();
+    delete this.root.userData.ocellusWarmTextures;
     this.texture.dispose();
     this.floorTexture.dispose();
     this.lighting?.dispose();
