@@ -148,3 +148,16 @@ test("native permanent hole reflection follows the cache rim and never fills its
  for(const stage of ["lead-in","inner-void","after-inner","after-outer"])expect(holeReflectionStrength(stage)).toBe(.36);
  expect(holeReflectionStrength("outer-void")).toBe(0);
 });
+
+import {explosionReflection} from "../OcellusArenaLighting";
+test("impact reflection begins at native cycle 30 and ends by cycle 55",()=>{
+ expect(explosionReflection(0)).toEqual([0,1]);
+ expect(explosionReflection(29.999/50)).toEqual([0,1]);
+ expect(explosionReflection(30/50)).toEqual([.48,.95]);
+ expect(explosionReflection(42.5/50)[0]).toBeCloseTo(.12);
+ expect(explosionReflection(42.5/50)[1]).toBeCloseTo(1.1);
+ expect(explosionReflection(55/50)).toEqual([0,1]);
+ expect(explosionReflection(2)).toEqual([0,1]);
+ expect(explosionReflection(NaN)).toEqual([0,1]);
+ expect(explosionReflection(-1)).toEqual([0,1]);
+});
