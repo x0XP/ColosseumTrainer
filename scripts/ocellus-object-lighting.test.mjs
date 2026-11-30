@@ -79,3 +79,26 @@ test("arena shader composes map, vertex colour, base shadow, reflections and cli
  assert.ok(flood.fragmentShader.indexOf("vec2 playerOffset=")>flood.fragmentShader.indexOf("#include <color_fragment>"));
  assert.throws(()=>api.appendArenaLighting("","test"),/anchor changed/);
 });
+
+test("native stone illumination shares the posed flame anchor without changing the floor bounce",()=>{
+ const source=readFileSync(new URL("../src/ocellus/OcellusArena.ts",import.meta.url),"utf8");
+ const body=source.slice(source.indexOf("function stoneLightingMaterial("),source.indexOf("/** Draw original face boundaries"))
+  .replace("lighting: THREE.Texture,lights:ArenaLightUniforms): THREE.MeshBasicMaterial","lighting,lights)");
+ class Material{constructor(options){this.options=options;}}
+ const material=new Function("THREE","GROUND_OVERLAY_Y","SHADOW_PADDING_TILES","SHADOW_RAY_X","SHADOW_RAY_Z","BOARD_WIDTH","BOARD_HEIGHT","addEnvironmentLighting",body+"\nreturn stoneLightingMaterial;")(
+  {MeshBasicMaterial:Material,FrontSide:0},-.49,2,.46,.32,14,13,(s,l)=>{s.uniforms.ocellusEnvironment=l.environment;s.fragmentShader="uniform vec3 ocellusEnvironment;\n"+s.fragmentShader;});
+ const lights={flamePosition:{value:{x:8.5,y:2.2,z:7.5}},environment:{value:{z:1}}};
+ const shadow={},first=material(shadow,lights),second=material(shadow,lights);
+ const compile=m=>{const shader={uniforms:{},vertexShader:threeShaderLib.basic.vertexShader,fragmentShader:threeShaderLib.basic.fragmentShader};m.onBeforeCompile(shader);return shader;};
+ const a=compile(first),b=compile(second);
+ assert.equal(a.uniforms.flamePosition,lights.flamePosition);
+ assert.equal(b.uniforms.flamePosition,lights.flamePosition);
+ lights.flamePosition.value.y=2.5;assert.equal(a.uniforms.flamePosition.value.y,2.5);
+ assert.equal(a.uniforms.stoneShadow.value,shadow);
+ assert.ok(a.fragmentShader.includes("uniform vec3 flamePosition;"));
+ assert.ok(a.fragmentShader.includes("mix(.65, flamePosition.y, smoothstep(.45, 1.4, h))"));
+ assert.ok(a.fragmentShader.includes("stonePosition.xz - flamePosition.xz"));
+ assert.ok(a.fragmentShader.includes("warmth * warmth * ocellusEnvironment.z;"));
+ assert.equal(first.customProgramCacheKey(),"ocellus-stone-lighting-v3");
+ assert.ok(source.includes("this.lights.flamePosition.value.set(flameAnchor.x,flameAnchor.y,flameAnchor.z)"));
+});
