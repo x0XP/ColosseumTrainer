@@ -32,3 +32,11 @@ export function fixtureHeight(fixture: NativeFixture): number {
 export function fixtureRotation(fixture: NativeFixture): number {
   return -(fixture.orientation + 1) * Math.PI / 2;
 }
+
+/** Map model loops and their glow use the same native cycle time, not
+ * wall-clock delta. Invalid frame input cannot poison a persistent pool. */
+export function nativeSceneryAge(tick:number,progress:number):number{
+ const whole=Number.isFinite(tick)?Math.max(0,tick):0;
+ const phase=Number.isFinite(progress)?Math.max(0,Math.min(1,progress)):0;
+ return (whole+phase)*.6;
+}
