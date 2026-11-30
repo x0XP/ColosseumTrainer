@@ -76,7 +76,7 @@ import { preloadAnimationFrameSounds } from "./rendering/AnimationFrameSounds";`
   replace('    const activeRenderables = new Set(region.getRenderables());', '    const activeRenderables = new Set(region.getRenderables().filter(renderable=>!omitOcellusRenderActor(renderable)));');
   replace('    renderables.forEach((r) => {\n      r.drawUILayer(world.tickPercent, getUILayerProjector(r), this.uiCanvasContext, SPRITE_SCALE);', '    renderables.forEach((r) => {\n      if (omitOcellusRenderActor(r)) return;\n      r.drawUILayer(world.tickPercent, getUILayerProjector(r), this.uiCanvasContext, SPRITE_SCALE);');
   replace('      this.lastRenderTime = now;', `      if (ocellusViewportDiagnostics()) {
-        const debugWindow = window as Window & {__ocellusSceneryPixels?:()=>{width:number;height:number;layers:Array<{name:string;changed:number;fraction:number}>;flame:{changed:number;fraction:number;restored:boolean}|null};__ocellusViewportMetrics?: {
+        const debugWindow = window as Window & {__ocellusSceneryPixels?:()=>{width:number;height:number;layers:Array<{name:string;changed:number;fraction:number}>;flame:{changed:number;fraction:number;restored:boolean}|null;cut:{actual:number[]|null;expected:number[]|null;shader:string|null}};__ocellusViewportMetrics?: {
           actors:number; calls:number; triangles:number; abyss:string|null;
           finiteAbyss:boolean; innerVoid:boolean; outerVoid:boolean;
           rims:Array<{name:string;vertices:number;channels:number;colour:string;alphaEdge:number;alphaFade:number;normalBlend:boolean;depthWrite:boolean}>;
@@ -154,7 +154,14 @@ import { preloadAnimationFrameSounds } from "./rendering/AnimationFrameSounds";`
               const changed=countOcellusChangedPixels(base,sample,3);
               flame={changed,fraction:changed/(width*height),restored:intensity.z===original};
             }
-            return {width,height,layers,flame};
+            const arena=this.scene.getObjectByName("ocellus-arena");
+            const backdrop=arena?.getObjectByName("ocellus-native-backdrop") as THREE.Mesh|undefined;
+            const anchor=arena?.userData.ocellusBackdropCut;
+            const player=Trainer.player?.getPerceivedLocation(0);
+            const cut={actual:anchor instanceof THREE.Vector2?anchor.toArray():null,
+              expected:player?[player.x+.5,player.y-.5]:null,
+              shader:backdrop?(backdrop.material as THREE.Material).customProgramCacheKey():null};
+            return {width,height,layers,flame,cut};
           }finally{
             this.renderer.setRenderTarget(previous);
             target.dispose();
