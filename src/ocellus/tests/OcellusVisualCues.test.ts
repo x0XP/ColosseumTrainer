@@ -185,3 +185,15 @@ test("top-down markers retire with native one-shots after the killing blow",()=>
  expect(terminalFloorMarkerVisible({...view(24,[orb]),bossHp:0},"inner-orb",35,0)).toBe(true);
  expect(terminalFloorMarkerVisible({...view(24,[]),bossHp:0},"inner-orb",35,0)).toBe(false);
 });
+
+import {sceneryTickAt} from "../OcellusPresentation";
+test("persistent scenery ages through ready countdown and death, resets by attempt origin",()=>{
+ const start=100;
+ for(let i=0;i<=6;i++)expect(sceneryTickAt(start+i,start)).toBe(i);
+ expect(sceneryTickAt(190,start)).toBe(90);
+ expect(sceneryTickAt(205,start)).toBe(105);
+ expect(sceneryTickAt(205,205)).toBe(0);
+ expect(sceneryTickAt(204,205)).toBe(0);
+ expect(sceneryTickAt(NaN,start)).toBe(0);
+ expect(sceneryTickAt(start,Infinity)).toBe(0);
+});
