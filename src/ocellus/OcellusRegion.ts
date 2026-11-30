@@ -125,6 +125,7 @@ export class OcellusBoss extends Mob {
   /** The native client uses green healsplats on Ocellus, just as on players. */
   addHealVisual(amount: number, tick: number) {
     if (!Number.isInteger(amount) || amount <= 0) return;
+    tick = this.region.world?.globalTickCounter ?? tick;
     this.healVisuals = [
       ...this.healVisuals.filter((entry) => entry.until >= tick),
       { amount, until: tick + 1 },
@@ -133,7 +134,10 @@ export class OcellusBoss extends Mob {
 
   override drawHitsplats(context: OffscreenCanvasRenderingContext2D, scale: number, verticalOffset = 0) {
     super.drawHitsplats(context, scale, verticalOffset);
-    const tick = (this.region as OcellusRegion).getSnapshot().frame.tick;
+    // Encounter time freezes at the killing hit. Use the advancing world
+    // clock for heal-splat expiry so old recovery numbers do not persist
+    // throughout the long death animation.
+    const tick = this.region.world?.globalTickCounter ?? (this.region as OcellusRegion).getSnapshot().frame.tick;
     const occupied:HitsplatSlot[]=this.incomingProjectiles
       .filter(p=>p.remainingDelay<=0&&this.drawHitsplat(p)).slice(0,4)
       .filter(p=>Number.isFinite(p.offsetX)&&Number.isFinite(p.offsetY))
