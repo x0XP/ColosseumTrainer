@@ -337,3 +337,26 @@ test("generated native alpha partition retains both initialized arrays in TypeSc
  const execute=new Function("return ("+js+")")();
  assert.deepEqual(execute([0,1,2,3,4,5],[{alphas:[0,0,0,0,1,0]}],true),{opaque:[0,1,2],alpha:[3,4,5]});
 });
+
+import {patchOcellusSceneryAge} from "./patch-ocellus-instanced-frames.mjs";
+test("persistent scenery age advances while hidden; legacy shared loop is unchanged",()=>{
+ const source=`  ocellusLoop?: boolean;
+        } else if (!oneShot) {
+          let leader = pool.capacity;
+          pool.active.forEach((slot) => {
+            leader = Math.min(leader, slot);
+          });
+          if (this.slot === leader && visible) pool.loopElapsed += Math.max(0, clockDelta);
+        }`;
+ const patched=patchOcellusSceneryAge(source);
+ const body=patched.slice(patched.indexOf("const explicitAge="),patched.lastIndexOf("\n        }"));
+ const run=new Function("pool","visible","clockDelta","_tickPercent",body);
+ const pool={capacity:10,active:new Set([0,1]),loopElapsed:0};
+ const actor={slot:1,options:{ocellusSceneryAge:p=>.6*(40+p)}};
+ run.call(actor,pool,false,.02,.5);assert.ok(Math.abs(pool.loopElapsed-24.3)<1e-10);
+ run.call(actor,pool,true,.02,.75);assert.ok(Math.abs(pool.loopElapsed-24.45)<1e-10);
+ const legacy={slot:0,options:{}};
+ run.call(legacy,pool,true,.02,0);assert.ok(Math.abs(pool.loopElapsed-24.47)<1e-10);
+ run.call(legacy,pool,false,.02,0);assert.ok(Math.abs(pool.loopElapsed-24.47)<1e-10);
+ assert.throws(()=>patchOcellusSceneryAge(""),/anchor changed/);
+});
