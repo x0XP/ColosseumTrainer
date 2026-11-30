@@ -1921,7 +1921,7 @@ try {
   const rockPrograms=perf.metrics.nativeRockPrograms;
   if(rockPrograms?.length!==1||rockPrograms.some(p=>p.linked!==true))throw Error("Native rock shader failed to link: "+JSON.stringify(rockPrograms)+"\n"+consoleErrors.filter(e=>/shader|webglprogram/i.test(e)).join("\n"));
   console.log("Native jagged rock shader link proof: "+JSON.stringify(rockPrograms));
-  if(!perf.warmup?.arena||perf.warmup.roots<1||perf.warmup.textures<2)throw Error("Native arena/effect shader and texture warmup missing: "+JSON.stringify(perf.warmup));
+  if(!perf.warmup?.arena||perf.warmup.roots<1||perf.warmup.textures<4||perf.warmup.shaderTextures!==2)throw Error("Native arena/effect shader and texture warmup missing: "+JSON.stringify(perf.warmup));
   const groundTextures=perf.metrics.groundTextures;
   const floorTexture=groundTextures?.find(t=>t.name==="ocellus-native-stone-floor"),voidTexture=groundTextures?.find(t=>t.name==="ocellus-inner-void");
   if(!floorTexture||!voidTexture||groundTextures.length!==2||groundTextures.some(t=>t.colourSpace!=="srgb")||floorTexture.anisotropy!==4||floorTexture.magFilter!==1006||voidTexture.anisotropy!==1||voidTexture.magFilter!==1003||floorTexture.minFilter!==1005||voidTexture.minFilter!==1005||floorTexture.width!==896||floorTexture.height!==832||voidTexture.width!==128||voidTexture.height!==128)
