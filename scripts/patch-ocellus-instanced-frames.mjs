@@ -390,7 +390,41 @@ export function patchOcellusNativeMatrixUploads(source){
  return next;
 }
 
+
+/** Use the same source-vertex membership for every posed flame frame.
+ * The upper flame can dip below the bind-pose threshold during playback. */
+export function nativeFlameCentre(bind,posed){
+ if(bind.length!==posed.length||bind.length%3)return undefined;
+ let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
+ for(let i=0;i<bind.length;i+=3){
+  if(!(bind[i+1]>1.8))continue;
+  const x=posed[i],y=posed[i+1],z=posed[i+2];
+  if(![x,y,z].every(Number.isFinite))return undefined;
+  minX=Math.min(minX,x);minY=Math.min(minY,y);minZ=Math.min(minZ,z);
+  maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);maxZ=Math.max(maxZ,z);
+ }
+ if(!Number.isFinite(minX))return undefined;
+ return {x:(minX+maxX)/2,y:(minY+maxY)/2,z:(minZ+maxZ)/2};
+}
+export function patchOcellusCenserPose(source){
+ let next=source;
+ const replace=(a,b)=>{if(next.split(a).length!==2)throw Error("Pinned censer pose anchor changed: "+a);next=next.replace(a,b);};
+ replace("type Pool = {",nativeFlameCentre.toString().replace("bind,posed)","bind:ArrayLike<number>,posed:ArrayLike<number>)")+"\ntype Pool = {\n  ocellusFlameCentres?:Array<ReturnType<typeof nativeFlameCentre>>;");
+ replace("        pool!.frames = frameData.map((frame) => {",`        if(this.reference.kind==="model"&&this.reference.modelId===62739)
+          pool!.ocellusFlameCentres=frameData.map(frame=>nativeFlameCentre(payload.positions,frame.positions));
+        pool!.frames = frameData.map((frame) => {`);
+ replace("  sceneRoot():THREE.Object3D|undefined{",`  ocellusCenserAnchorAt(age:number){
+    const pool=this.pool;
+    if(this.destroyed||!pool?.animation||!pool.ocellusFlameCentres||!Number.isFinite(age)||age<0)return undefined;
+    const sample=sampleAnimation(pool.animation,age,true);
+    const point=pool.ocellusFlameCentres[sample.frame];
+    return point?{x:point.x*pool.scaleX,y:point.y*pool.scaleY,z:point.z*pool.scaleX}:undefined;
+  }
+  sceneRoot():THREE.Object3D|undefined{`);
+ return next;
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const file=process.argv[2];if(!file)throw Error("Expected SDK CacheRenderInstancedModel.ts");
- writeFileSync(file,patchOcellusNativeMatrixUploads(patchOcellusNativePoolCapacity(patchOcellusTransparentBounds(patchOcellusSceneryAge(patchOcellusPoolShaderRoot(patchOcellusInstancedAlphaPasses(patchOcellusColdPoolDraw(patchOcellusWarmPools(patchOcellusInstanceGeometry(patchOcellusSpotLoop(patchOcellusPosedAlpha(patchOcellusSpotAge(patchOcellusInstancedFrames(readFileSync(file,"utf8")))))))))))))));
+ writeFileSync(file,patchOcellusCenserPose(patchOcellusNativeMatrixUploads(patchOcellusNativePoolCapacity(patchOcellusTransparentBounds(patchOcellusSceneryAge(patchOcellusPoolShaderRoot(patchOcellusInstancedAlphaPasses(patchOcellusColdPoolDraw(patchOcellusWarmPools(patchOcellusInstanceGeometry(patchOcellusSpotLoop(patchOcellusPosedAlpha(patchOcellusSpotAge(patchOcellusInstancedFrames(readFileSync(file,"utf8"))))))))))))))));
 }
