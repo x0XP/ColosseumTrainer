@@ -8,7 +8,8 @@ import {
   TrainerApp, TrainerLoadingSplash,
 } from "osrs-sdk-react";
 import { OcellusRegion, primeOcellusPrayerIcons } from "./OcellusRegion";
-import { MAX_HP, STARTING_HP, bossOverheadAt } from "./Phase4Rules";
+import { MAX_HP, STARTING_HP } from "./Phase4Rules";
+import { displayedBossOverhead } from "./OcellusPresentation";
 import { enhanceLoadout } from "../ui/loadoutInteractions";
 import { readOcellusAudio, saveOcellusAudio } from "./OcellusAudio";
 import { attemptMetrics, formatAttemptTime, damageBreakdown, attemptPercentage } from "./OcellusAttempt";
@@ -115,7 +116,7 @@ function OcellusSidebar({ region, openLoadout, openAdvanced }: {
             <h3>Encounter</h3>
             <div className="ocellus-fight-status">
               <span>Current stage</span><strong>{stage}</strong>
-              <span>Boss overhead</span><strong>{bossOverheadAt(state.frame)}</strong>
+              <span>Boss overhead</span><strong>{displayedBossOverhead(state.frame,state.bossHp)}</strong>
               <span>Cycle</span><strong>{state.frame.cycle || "Intro"}</strong>
               <span>Game tick</span><strong>{state.frame.tick}</strong>
               <span>Ocellus HP</span><strong>{state.bossHp.toLocaleString()} / {MAX_HP.toLocaleString()}</strong>
