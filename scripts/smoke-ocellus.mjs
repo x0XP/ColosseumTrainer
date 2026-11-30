@@ -22,6 +22,13 @@ for (const id of [62357, 62739]) {
 }
 // Verify the glow anchor against the actual packaged native model, not a
 // screenshot-dependent estimate. The OSRB envelope precedes gzip JSON.
+const standBytes=fs.readFileSync(path.join(root,"osrs-assets",manifest.assets["model-62357"].file));
+const stand=JSON.parse(gunzipSync(standBytes.subarray(8)).toString("utf8"));
+const standShadow=JSON.parse(fs.readFileSync(path.join(root,"osrs-assets","ocellus-native-censer-shadow.json"),"utf8"));
+const expectedStand=stand.indices.flatMap(i=>stand.positions.slice(i*3,i*3+3));
+if(standShadow.model!==62357||standShadow.object!==62894||standShadow.positions.length!==5112||
+  standShadow.positions.some((v,i)=>v!==expectedStand[i]))
+  throw Error("Packaged native censer shadow differs from original cache triangles");
 const censerBytes=fs.readFileSync(path.join(root,"osrs-assets",manifest.assets["model-62739"].file));
 if(censerBytes.subarray(0,4).toString()!=="OSRB")throw Error("Unknown native censer asset envelope");
 const censerPayload=JSON.parse(gunzipSync(censerBytes.subarray(8)).toString("utf8"));
@@ -1142,6 +1149,21 @@ try {
         return {position:g.position.toArray(),visible:g.visible,frame:model.currentFrame,
           centreCount:centres.length,distinctCentres:new Set(centres.map(c=>JSON.stringify(c))).size,
           lightingPosition:arena.lights?.flamePosition?.value?.toArray(),
+          shadowChannels:(()=>{
+            const texture=arena.lighting,image=texture?.image,pixels=image?.data;
+            if(!pixels)return null;
+            let directional=0,contact=0,independent=0,maxContact=0;
+            for(let i=0;i<pixels.length;i+=4){
+              const rgb=pixels[i]<255||pixels[i+1]<255||pixels[i+2]<255;
+              const alpha=pixels[i+3]>0;
+              if(rgb)directional++;
+              if(alpha)contact++;
+              if(rgb!==alpha)independent++;
+              maxContact=Math.max(maxContact,pixels[i+3]);
+            }
+            return {width:image.width,height:image.height,length:pixels.length,directional,contact,independent,maxContact,
+              colorSpace:texture.colorSpace,raw:texture.isDataTexture===true,mipmaps:texture.generateMipmaps};
+          })(),
           litSurfaces:["ocellus-native-curb","ocellus-native-flat-floor"].map(name=>arena.root.getObjectByName(name)?.material?.customProgramCacheKey()),
           expected:[8.5-point.z*model.pool.scaleX,.01+point.y*model.pool.scaleY,7.5+point.x*model.pool.scaleX]};
       })(),
@@ -1160,6 +1182,12 @@ try {
   if(glow.lightingPosition?.length!==3||glow.lightingPosition.some((v,i)=>!Number.isFinite(v)||Math.abs(v-glow.position[i]-(i===1?.49:0))>1e-6)||
      glow.litSurfaces?.length!==2||glow.litSurfaces.some(key=>key!=="ocellus-stone-lighting-v4"))
     throw Error("Native censer stone illumination does not follow posed flame: "+JSON.stringify(glow));
+  const shadows=glow.shadowChannels;
+  if(!shadows?.raw||shadows.width!==864||shadows.height!==816||shadows.length!==864*816*4||
+    shadows.colorSpace!==""||!shadows.mipmaps||!(shadows.directional>0)||!(shadows.contact>0)||
+    !(shadows.independent>0)||!(shadows.maxContact>0&&shadows.maxContact<=39))
+    throw Error("Native shadow channels are missing or incorrectly packed: "+JSON.stringify(shadows));
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-shadow-channels.json"),JSON.stringify(shadows,null,2)+"\n");
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-censer-illumination.json"),JSON.stringify(glow,null,2)+"\n");
   if(!fragmentStart||!fragmentStart.loop||fragmentStart.slot<0||!Number.isFinite(fragmentStart.elapsed)||fragmentStart.elapsed<.64||!fragmentStart.drawCounts?.length||fragmentStart.drawCounts.some(n=>n!==fragmentStart.expectedCount)||fragmentStart.normalAttributes!==0||!fragmentStart.warmClaim)throw Error("Native outer fragment continuous loop not active: "+JSON.stringify(fragmentStart));
   const validPass=p=>Number.isInteger(p.triangles)&&p.triangles>0&&p.depthWrite===!p.transparent;
