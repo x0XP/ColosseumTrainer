@@ -67,3 +67,22 @@ test("attempt reset clears stale projectile graphics and XP overlay before new a
  assert.deepEqual(xp.drops,[{},{},{},{}]);assert.deepEqual(calls,["actions","timeout","init"]);
  assert.throws(()=>patchOcellusAttemptReset(""),/anchor changed/);
 });
+
+import {patchOcellusXpOverlay} from "./patch-ocellus-world.mjs";
+test("real XP drops renew the existing idle timer, empty entries do not",()=>{
+ const source=`class Controller {
+  registerXpDrop(drop: XpDrop) {
+    this.drops.push(drop);
+    if (drop.skill) {
+      this.lastDropSkill = drop.skill;
+    }
+  }
+ }`;
+ const C=new Function(patchOcellusXpOverlay(source).replace(": XpDrop","")+"\nreturn Controller;")();
+ const c=new C();c.drops=[];let refresh=0;c.startupTimeout=()=>refresh++;
+ c.registerXpDrop({skill:"range",xp:100});assert.equal(c.lastDropSkill,"range");assert.equal(refresh,1);
+ c.registerXpDrop({});assert.equal(refresh,1);
+ c.registerXpDrop({skill:"magic",xp:50});assert.equal(c.lastDropSkill,"magic");assert.equal(refresh,2);
+ assert.equal(c.drops.length,3);
+ assert.throws(()=>patchOcellusXpOverlay(""),/anchor changed/);
+});
