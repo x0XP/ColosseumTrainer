@@ -123,3 +123,12 @@ test("sidebar prayer is cleared immediately when the boss reaches zero HP",()=>{
  expect(displayedBossOverhead(frame,0)).toBe("None");
  expect(frame.tick).toBe(47);
 });
+
+import {backdropCutOrigin} from "../OcellusArenaLighting";
+test("native wall cutaway uses the interpolated SDK model centre with safe fallback",()=>{
+ expect(backdropCutOrigin({x:1,y:9})).toEqual([1.5,8.5]);
+ expect(backdropCutOrigin({x:7.25,y:3.75})).toEqual([7.75,3.25]);
+ expect(backdropCutOrigin(undefined)).toEqual([6.5,5.5]);
+ expect(backdropCutOrigin({x:NaN,y:1})).toEqual([6.5,5.5]);
+ expect(backdropCutOrigin({x:1,y:Infinity})).toEqual([6.5,5.5]);
+});
