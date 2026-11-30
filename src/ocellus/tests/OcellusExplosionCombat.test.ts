@@ -1,7 +1,7 @@
 import { stageAt } from "../Phase4Rules";
 import { explosionDamageReducedAt, installOcellusExplosionReduction } from "../OcellusExplosionCombat";
 import { installOcellusDeflection } from "../OcellusDeflection";
-import { OcellusRegion } from "../OcellusRegion";
+import { OcellusRegion, OcellusRift } from "../OcellusRegion";
 
 describe("Ocellus explosion series combat rules", () => {
   test("damage reduction starts with first mark and ends on sixth impact", () => {
@@ -108,4 +108,15 @@ test("movement frame preserves the original explosion tile even when the SDK mut
  region.withMovementFrame(()=>{region.player.location.x=7;});
  expect(region.tickStartTile.tile).toEqual({x:5,y:1});
  expect(region.movementFrame).toBeUndefined();
+});
+
+
+test("detonated Rift retires pending combat hits but preserves already-landed splats",()=>{
+ const rift=Object.create(OcellusRift.prototype);
+ const pending={remainingDelay:1},later={remainingDelay:3},landed={remainingDelay:0},old={remainingDelay:-1};
+ rift.incomingProjectiles=[pending,landed,later,old];
+ rift.markDetonation(97);
+ expect(rift.incomingProjectiles).toEqual([landed,old]);
+ expect(rift.chargeAgeAt(97)).toBe(30);
+ rift.dying=2;expect(rift.chargeAgeAt(98)).toBeNull();
 });
