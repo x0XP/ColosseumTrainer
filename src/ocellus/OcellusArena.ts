@@ -16,7 +16,7 @@ import type { EffectLayer } from "./OcellusVisualCues";
 import { cliffBoundarySegments, insetCliffBoundary, voidSurfaceTriangles, voidRimVertices, nativeVoidUv, stoneSurfaceTriangles, voidRimSegments } from "./OcellusArenaTopology";
 import { loadBackdrop, loadArenaJson, loadArenaImage } from "./OcellusArenaAssets";
 import {NATIVE_FOUNDATION_TOP_Y,NATIVE_FOUNDATION_MIN_Y,NATIVE_SCENERY_MAX_Y,ARENA_ABYSS_RGB,cliffBackingDepthProfile,cliffVisibility,nativeCliffSampler,nativeCliffSection,nativeBackingPoint,NATIVE_CLIFF_FADE_END,CLIFF_BOTTOM_Y} from "./OcellusNativeMesh";
-import { fixtureHeight, fixtureRotation, OCELLUS_CENSER_FIXTURES } from "./OcellusNativeScenery";
+import { fixtureHeight, fixtureRotation, OCELLUS_CENSER_FIXTURES, nativeSceneryAge } from "./OcellusNativeScenery";
 import { VOID_RIM_COLOR, VOID_RIM_DEPTH } from "./OcellusStone";
 import type { NativeFixture } from "./OcellusNativeScenery";
 
@@ -604,7 +604,7 @@ export class OcellusArena extends Entity {
 
 /** Original static-map scenery at the censer tile. No mechanics/collision. */
 export class OcellusNativeFixture extends Entity {
-  constructor(region: Region, private readonly fixture: NativeFixture) {
+  constructor(region: Region, private readonly fixture: NativeFixture,private readonly readSceneryTick:()=>number=()=>0) {
     super(region, { ...fixture.tile });
   }
   override get collisionType(): CollisionType { return CollisionType.NONE; }
@@ -617,7 +617,10 @@ export class OcellusNativeFixture extends Entity {
   }
   override getPerceivedRotation(): number { return fixtureRotation(this.fixture); }
   override create3dModel(): Model {
-    return CacheRenderInstancedModel.forRenderable(this, CacheRenderReferences.model(this.fixture.modelId));
+    const reference=CacheRenderReferences.model(this.fixture.modelId);
+    if(this.fixture.animation<0)return CacheRenderInstancedModel.forRenderable(this,reference);
+    const options={onSpotAnimComplete:()=>{},ocellusSceneryAge:(progress:number)=>nativeSceneryAge(this.readSceneryTick(),progress)};
+    return CacheRenderInstancedModel.forRenderable(this,reference,options);
   }
 }
 
@@ -634,7 +637,7 @@ export class OcellusFloorHole extends Entity {
   override create3dModel(): Model {
     // The existing native model/sequence remain unchanged. Supply a logical
     // age even when the outer flood hides this actor for several ticks.
-    const options={onSpotAnimComplete:()=>{},ocellusSceneryAge:(progress:number)=>(this.readTick()+Math.max(0,Math.min(1,Number.isFinite(progress)?progress:0)))*.6};
+    const options={onSpotAnimComplete:()=>{},ocellusSceneryAge:(progress:number)=>nativeSceneryAge(this.readTick(),progress)};
     return CacheRenderInstancedModel.forRenderable(this, CacheRenderReferences.model(62508),options);
   }
 }
