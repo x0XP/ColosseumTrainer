@@ -147,3 +147,14 @@ export function terminalFloorMarkerVisible(state:Pick<OcellusView,"frame"|"orbs"
   const cue=effectCue(state,layer);
   return !!cue&&!nativeEffectPlaybackAt(cue,visualTick,progress).finished;
 }
+
+/** Symbolic 2D presentation uses the same 55-cycle native sequence as 3D.
+ * Impact progress is null during the warning and 0..1 during impact. */
+export function explosionMarkerAt(state:Pick<OcellusView,"frame"|"orbs"|"marks"|"impactMark"|"departingOrbs">,visualTick:number,progress:number){
+ const cue=effectCue(state,"explosion");
+ if(!cue)return null;
+ const playback=nativeEffectPlaybackAt(cue,visualTick,progress);
+ if(playback.finished)return null;
+ const cycles=playback.elapsed*50;
+ return {tile:cue.tile,impact:cycles<30?null:Math.min(1,(cycles-30)/25)};
+}
