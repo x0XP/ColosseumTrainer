@@ -118,3 +118,27 @@ test("native cliff extends deeper than the reconstructed backing and fades conti
  expect(nativeCliffVisibility(NATIVE_CLIFF_FADE_END)).toBe(0);
  expect(nativeCliffVisibility(NaN)).toBe(0);
 });
+
+import {indexNativeStone} from "../OcellusNativeMesh";
+test("native stone indexing preserves every triangle and exact colour seam",()=>{
+ const positions=new Float32Array([0,0,0,1,0,0,0,0,1,0,0,0,0,0,1,1,0,0]);
+ const colours=new Float32Array([.1,.2,.3,.4,.5,.6,.7,.8,.9,.1,.2,.3,.7,.8,.9,.4,.5,.7]);
+ const indexed=indexNativeStone(positions,colours);
+ expect(indexed.positions.length/3).toBe(4);
+ expect(Array.from(indexed.indices)).toEqual([0,1,2,0,2,3]);
+ expect(indexed.indices).toBeInstanceOf(Uint16Array);
+ for(let i=0;i<indexed.indices.length;i++)for(let j=0;j<3;j++){
+  const k=indexed.indices[i]*3+j;
+  expect(indexed.positions[k]).toBe(positions[i*3+j]);
+  expect(indexed.colours[k]).toBe(colours[i*3+j]);
+ }
+ expect(()=>indexNativeStone(new Float32Array(3),new Float32Array(3))).toThrow("Invalid stone triangle attributes");
+});
+test("large indexed stone meshes avoid the WebGL2 fixed primitive-restart index",()=>{
+ const positions=new Float32Array(65538*3),colours=new Float32Array(positions.length);
+ for(let i=0;i<65538;i++)positions[i*3]=i;
+ const indexed=indexNativeStone(positions,colours);
+ expect(indexed.indices).toBeInstanceOf(Uint32Array);
+ expect(indexed.indices[65535]).toBe(65535);
+ expect(indexed.indices[65537]).toBe(65537);
+});
