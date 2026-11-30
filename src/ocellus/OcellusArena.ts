@@ -15,7 +15,7 @@ import {OCELLUS_DEATH_CYCLES} from "./OcellusPresentation";
 import { effectCue, orbDepartureCue, nativeEffectPlaybackAt } from "./OcellusVisualCues";
 import type { EffectLayer } from "./OcellusVisualCues";
 import { cliffBoundarySegments, insetCliffBoundary, voidSurfaceTriangles, voidRimVertices, nativeVoidUv, stoneSurfaceTriangles, voidRimSegments } from "./OcellusArenaTopology";
-import { loadBackdrop, loadArenaJson, loadArenaImage } from "./OcellusArenaAssets";
+import { loadBackdrop, loadArenaJson, loadArenaImage, loadArenaShadowPositions } from "./OcellusArenaAssets";
 import {NATIVE_FOUNDATION_TOP_Y,NATIVE_FOUNDATION_MIN_Y,NATIVE_SCENERY_MAX_Y,ARENA_ABYSS_RGB,cliffBackingDepthProfile,cliffVisibility,nativeCliffSampler,nativeCliffSection,nativeBackingPoint,NATIVE_CLIFF_FADE_END,CLIFF_BOTTOM_Y,indexNativeStone} from "./OcellusNativeMesh";
 import { fixtureHeight, fixtureRotation, OCELLUS_CENSER_FIXTURES, nativeSceneryAge, censerGlowAnchor } from "./OcellusNativeScenery";
 import { VOID_RIM_COLOR, VOID_RIM_DEPTH } from "./OcellusStone";
@@ -481,8 +481,8 @@ class ArenaModel implements Model {
     // The viewport supplies one uniform scene background, not a finite plane.
     const bakedFloor=stoneFloorMesh(this.floorTexture);
     this.root.add(bakedFloor, this.inner, this.outer);
-    const lightingReady=loadArenaJson("ocellus-native-curb.json").then(curb=>{
-      if(!this.destroyed)this.lighting=floorLighting(curb.positions);
+    const lightingReady=loadArenaShadowPositions(new URL("osrs-assets/ocellus-native-censer-shadow.json",document.baseURI).href).then(positions=>{
+      if(!this.destroyed)this.lighting=floorLighting(positions);
       return this.lighting;
     });
     this.flatFloorReady=lightingReady.then(async lighting=>{
