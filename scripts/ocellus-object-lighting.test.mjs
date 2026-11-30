@@ -22,3 +22,33 @@ test("clipping preserves the source vertex colours and interpolates in linear co
  assert.equal(triangleColorAt(triangle,colours,[.5,0,0]),0xbcbcbc);
  assert.equal(interpolateRgb([0,0xffffff],[.5,.5]),0xbcbcbc);
 });
+
+import {readFileSync} from "node:fs";
+test("native floor shadow raster is shared by source identity, GPU textures are not",()=>{
+ const source=readFileSync(new URL("../src/ocellus/OcellusFloorLighting.ts",import.meta.url),"utf8");
+ const body=source.slice(source.indexOf("const shadowCanvases"),source.indexOf("/** Project the original curb"))
+  .replace("new WeakMap<readonly number[],HTMLCanvasElement>()","new WeakMap()")
+  .replace("export function","function").replace("(positions: readonly number[]): THREE.CanvasTexture","(positions)");
+ let bakes=0;
+ class Texture{constructor(image){this.image=image;}dispose(){this.disposed=true;}}
+ const floor=new Function("THREE","bakeFloorLighting",body+"\nreturn floorLighting;")(
+  {CanvasTexture:Texture,SRGBColorSpace:"srgb"},()=>({id:++bakes}));
+ const sourcePositions=[0,0,0],first=floor(sourcePositions),second=floor(sourcePositions);
+ first.dispose();const third=floor([0,0,0]);
+ assert.equal(bakes,2);assert.notEqual(first,second);assert.equal(first.image,second.image);
+ assert.equal(second.disposed,undefined);assert.notEqual(third.image,first.image);
+ assert.equal(second.flipY,false);assert.equal(second.colorSpace,"srgb");
+});
+test("rim reflection uses one static raster and independent upload buffers",()=>{
+ const source=readFileSync(new URL("../src/ocellus/OcellusArena.ts",import.meta.url),"utf8");
+ const body=source.slice(source.indexOf("let rimReflectionData:"),source.indexOf("type ArenaLightUniforms"))
+  .replace("let rimReflectionData:ReturnType<typeof rimReflectionPixels>|undefined;","let rimReflectionData;")
+  .replace("():THREE.DataTexture","()");
+ let rasters=0;class Texture{constructor(p,w,h){this.data=p;this.width=w;this.height=h;}}
+ const make=new Function("THREE","rimReflectionPixels","BOARD_WIDTH","BOARD_HEIGHT","REFLECTION_PADDING","voidRimSegments","floorMask",body+"\nreturn makeRimReflectionTexture;")(
+  {DataTexture:Texture,RGBAFormat:1,LinearFilter:2},
+  ()=>{rasters++;return{pixels:new Uint8Array([1,2,3,255]),width:1,height:1};},14,13,2,x=>x,x=>x);
+ const first=make(),second=make();first.data[0]=99;
+ assert.equal(rasters,1);assert.notEqual(first,second);assert.notEqual(first.data,second.data);
+ assert.equal(second.data[0],1);assert.equal(second.needsUpdate,true);
+});
