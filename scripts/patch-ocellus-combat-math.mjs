@@ -78,9 +78,33 @@ export function patchTwistedBowMath(source){
 
 `+source.slice(j);
 }
+
+/** Use the defender's stats and chosen style. NPC rolls remain unchanged. */
+export function patchDefenderStyle(source){
+ return replaceOnce(source,"  grantXp(from: Unit, to: Unit) {",`  protected defenderStyleBonus(to:Unit):number{
+    if(to.type!==UnitTypes.PLAYER)return 0;
+    const style=to.equipment.weapon?.attackStyle();
+    if(style===AttackStyle.DEFENSIVE||style===AttackStyle.LONGRANGE)return 3;
+    if(style===AttackStyle.CONTROLLED||style===AttackStyle.STAB)return 1;
+    return 0;
+  }
+  grantXp(from: Unit, to: Unit) {`);
+}
+export function patchMeleeDefence(source){
+ return replaceOnce(source,"return Math.floor(from.currentStats.defence * prayerMultiplier) + bonuses.styleBonus + 8;",
+ "return Math.floor(to.currentStats.defence * prayerMultiplier) + this.defenderStyleBonus(to) + 8;");
+}
+export function patchRangedDefence(source){
+ return replaceOnce(source,"    return (to.currentStats.defence * prayerMultiplier + 9) * (to.bonuses.defence.range + 64);",
+ `    if(to.type===UnitTypes.PLAYER){
+      return (Math.floor(to.currentStats.defence*prayerMultiplier)+this.defenderStyleBonus(to)+8)*(to.bonuses.defence.range+64);
+    }
+    return (to.currentStats.defence * prayerMultiplier + 9) * (to.bonuses.defence.range + 64);`);
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const root=process.argv[2];if(!root)throw Error("Expected pinned SDK root");
- for(const [name,fn] of [["src/sdk/gear/Weapon.ts",patchWeaponMath],["src/sdk/weapons/RangedWeapon.ts",patchRangedMath],["src/content/weapons/TwistedBow.ts",patchTwistedBowMath]]){
+ for(const [name,fn] of [["src/sdk/gear/Weapon.ts",s=>patchDefenderStyle(patchWeaponMath(s))],["src/sdk/weapons/MeleeWeapon.ts",patchMeleeDefence],["src/sdk/weapons/RangedWeapon.ts",s=>patchRangedDefence(patchRangedMath(s))],["src/content/weapons/TwistedBow.ts",patchTwistedBowMath]]){
   const path=root+"/"+name;
   writeFileSync(path,fn(readFileSync(path,"utf8")));
  }
