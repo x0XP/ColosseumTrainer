@@ -1,7 +1,7 @@
 import { stageAt } from "../Phase4Rules";
 import { explosionDamageReducedAt, installOcellusExplosionReduction } from "../OcellusExplosionCombat";
 import { installOcellusDeflection } from "../OcellusDeflection";
-import { OcellusRegion, OcellusRift } from "../OcellusRegion";
+import { OcellusBoss, OcellusRegion, OcellusRift } from "../OcellusRegion";
 
 describe("Ocellus explosion series combat rules", () => {
   test("damage reduction starts with first mark and ends on sixth impact", () => {
@@ -150,4 +150,16 @@ describe("Rift lethal-hit and eruption ordering",()=>{
   expect(rift.consumeCombatKill(remove)).toBe(true);expect(rift.consumeCombatKill(remove)).toBe(false);
   expect(remove).toHaveBeenCalledTimes(1);expect(rift.incomingProjectiles).toEqual([{remainingDelay:0}]);
  });
+});
+
+
+test("defeated Ocellus retains landed hits but rejects pending and new attacks",()=>{
+ const boss=Object.create(OcellusBoss.prototype);
+ const pending={remainingDelay:2},landed={remainingDelay:0};
+ boss.currentStats={hitpoint:0};boss.dying=-1;boss.incomingProjectiles=[pending,landed];
+ boss.retirePendingCombatHits();expect(boss.incomingProjectiles).toEqual([landed]);
+ expect(boss.canBeAttacked()).toBe(false);
+ boss.addProjectile(pending);expect(boss.incomingProjectiles).toEqual([landed]);
+ boss.dying=2;boss.currentStats.hitpoint=1;
+ boss.addProjectile(pending);expect(boss.incomingProjectiles).toEqual([landed]);
 });
