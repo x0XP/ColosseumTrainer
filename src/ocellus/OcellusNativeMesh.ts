@@ -237,3 +237,18 @@ export function createNativeStoneCache(){
    lipDistances:indexed.lipDistances?.slice(),indices:indexed.indices.slice()};
  };
 }
+
+/** A backing preparation depends on the original native source and inset.
+ * Store only CPU arrays, and return independent uploads for every attempt. */
+export function createNativeBackingCache(){
+ type Backing={positions:Float32Array;colours:Float32Array};
+ const cache=new WeakMap<readonly number[],Map<number,Backing>>();
+ return (source:readonly number[],inset:number,prepare:()=>Backing):Backing=>{
+  if(!Number.isFinite(inset))throw Error("Invalid cliff backing inset");
+  let byInset=cache.get(source);
+  if(!byInset){byInset=new Map();cache.set(source,byInset);}
+  let backing=byInset.get(inset);
+  if(!backing){backing=prepare();byInset.set(inset,backing);}
+  return {positions:backing.positions.slice(),colours:backing.colours.slice()};
+ };
+}
