@@ -29,7 +29,7 @@ import { drawNativeOverheadIcon, drawRiftChargeBar, drawNativeNpcHealth } from "
 import { specialTellSpotId,fragmentVisibleAt } from "./OcellusVisualCues";
 import {OcellusCueClock} from "./OcellusCueClock";
 import {preloadOcellusServerSounds} from "./OcellusAudio";
-import { presentationAt, OCELLUS_DEATH_TICKS, OCELLUS_VICTORY_COUNTDOWN, OCELLUS_DEATH_EFFECTS, RIFT_CHARGE_TICKS, RIFT_DESPAWN_TICKS, RIFT_DETONATE_COUNTDOWN, riftBurstVisual, areaCueVolume } from "./OcellusPresentation";
+import { presentationAt, OCELLUS_DEATH_TICKS, OCELLUS_VICTORY_COUNTDOWN, OCELLUS_DEATH_EFFECTS, RIFT_CHARGE_TICKS, RIFT_DESPAWN_TICKS, RIFT_DETONATE_COUNTDOWN, riftBurstVisual, areaCueVolume, visualTickAt } from "./OcellusPresentation";
 import type { Effect, FightStats, FrameResult, GamePrayer, Orb, Mark } from "./Phase4Simulation";
 import { appendOcellusGameMessage } from "./OcellusGameMessages";
 import type { OcellusGameMessage } from "./OcellusGameMessages";
@@ -451,6 +451,7 @@ export class OcellusRegion extends Region {
   constructor(loadouts: Loadout[], private readonly fixedSeed?: number) { super(loadouts); }
   readonly subscribe = (callback: () => void) => { this.listeners.add(callback); return () => { this.listeners.delete(callback); }; };
   readonly getSnapshot = () => this.view;
+  readonly getVisualTick = () => visualTickAt(this.view.frame.tick,this.victoryTicksLeft,this.view.result==="won");
   private notify(next: OcellusView) {
     this.view = Object.freeze(next);
     for (const callback of Array.from(this.listeners)) callback();
@@ -499,10 +500,10 @@ export class OcellusRegion extends Region {
       else this.addEntity(new OcellusMovementBlocker(this, at));
     }
     // Overlay scenery never changes collision/pathing or boss mechanics.
-    this.addEntity(new OcellusArena(this, () => this.getSnapshot(),()=>player.getPerceivedLocation(0)));
-    this.addEntity(new OcellusSpotEffect(this, "inner-orb", () => this.getSnapshot()));
-    this.addEntity(new OcellusSpotEffect(this, "outer-orb", () => this.getSnapshot()));
-    this.addEntity(new OcellusSpotEffect(this, "explosion", () => this.getSnapshot()));
+    this.addEntity(new OcellusArena(this, () => this.getSnapshot(),()=>player.getPerceivedLocation(0),this.getVisualTick));
+    this.addEntity(new OcellusSpotEffect(this, "inner-orb", () => this.getSnapshot(),this.getVisualTick));
+    this.addEntity(new OcellusSpotEffect(this, "outer-orb", () => this.getSnapshot(),this.getVisualTick));
+    this.addEntity(new OcellusSpotEffect(this, "explosion", () => this.getSnapshot(),this.getVisualTick));
     // The recovered native map places both fixtures at the censer tile.
     for (const fixture of OCELLUS_CENSER_FIXTURES) this.addEntity(new OcellusNativeFixture(this, fixture));
     for (const at of HOLE_TILES) this.addEntity(new OcellusFloorHole(this, at, () => this.getSnapshot().frame.stage));
