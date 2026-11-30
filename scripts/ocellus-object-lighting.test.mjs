@@ -24,20 +24,27 @@ test("clipping preserves the source vertex colours and interpolates in linear co
 });
 
 import {readFileSync} from "node:fs";
-test("native floor shadow raster is shared by source identity, GPU textures are not",()=>{
+test("native floor shadow raster packs independent contact coverage and owns upload buffers",()=>{
  const source=readFileSync(new URL("../src/ocellus/OcellusFloorLighting.ts",import.meta.url),"utf8");
- const body=source.slice(source.indexOf("const shadowCanvases"),source.indexOf("/** Project the original curb"))
-  .replace("new WeakMap<readonly number[],HTMLCanvasElement>()","new WeakMap()")
-  .replace("export function","function").replace("(positions: readonly number[]): THREE.CanvasTexture","(positions)");
+ const body=source.slice(source.indexOf("export function packFloorShadow"),source.indexOf("/** Project the original curb"))
+  .replaceAll("export function","function")
+  .replace("directional:Uint8ClampedArray,contact:Uint8ClampedArray):Uint8Array","directional,contact)")
+  .replace("type ShadowRaster={width:number;height:number;pixels:Uint8Array};","")
+  .replace("new WeakMap<readonly number[],ShadowRaster>()","new WeakMap()")
+  .replace("(positions: readonly number[]): THREE.DataTexture","(positions)");
  let bakes=0;
- class Texture{constructor(image){this.image=image;}dispose(){this.disposed=true;}}
- const floor=new Function("THREE","bakeFloorLighting",body+"\nreturn floorLighting;")(
-  {CanvasTexture:Texture,SRGBColorSpace:"srgb"},()=>({id:++bakes}));
+ class Texture{constructor(data,width,height){this.image={data,width,height};}dispose(){this.disposed=true;}}
+ const {floorLighting:floor,packFloorShadow:pack}=new Function("THREE","bakeFloorLighting",body+"\nreturn {floorLighting,packFloorShadow};")(
+  {DataTexture:Texture,NoColorSpace:"",RGBAFormat:1,LinearFilter:2,LinearMipmapLinearFilter:3},
+  ()=>{bakes++;return {width:2,height:1,pixels:new Uint8Array([230,229,228,0,200,199,198,38])};});
+ assert.deepEqual(Array.from(pack(new Uint8ClampedArray([230,229,228,255,200,199,198,255]),new Uint8ClampedArray([0,0,0,0,48,45,41,38]))),[230,229,228,0,200,199,198,38]);
+ assert.throws(()=>pack(new Uint8ClampedArray(4),new Uint8ClampedArray(8)),/Invalid/);
  const sourcePositions=[0,0,0],first=floor(sourcePositions),second=floor(sourcePositions);
- first.dispose();const third=floor([0,0,0]);
- assert.equal(bakes,2);assert.notEqual(first,second);assert.equal(first.image,second.image);
- assert.equal(second.disposed,undefined);assert.notEqual(third.image,first.image);
- assert.equal(second.flipY,false);assert.equal(second.colorSpace,"srgb");
+ first.image.data[0]=0;first.dispose();const third=floor([0,0,0]);
+ assert.equal(bakes,2);assert.notEqual(first,second);assert.notEqual(first.image.data,second.image.data);
+ assert.equal(second.image.data[0],230);assert.equal(third.image.data[0],230);
+ assert.equal(second.disposed,undefined);assert.equal(second.flipY,false);assert.equal(second.colorSpace,"");
+ assert.equal(second.generateMipmaps,true);assert.equal(second.needsUpdate,true);
 });
 test("rim reflection uses one static raster and independent upload buffers",()=>{
  const source=readFileSync(new URL("../src/ocellus/OcellusArena.ts",import.meta.url),"utf8");
@@ -99,6 +106,9 @@ test("native stone illumination shares the posed flame anchor without changing t
  assert.ok(a.fragmentShader.includes("mix(.65, flamePosition.y, smoothstep(.45, 1.4, h))"));
  assert.ok(a.fragmentShader.includes("stonePosition.xz - flamePosition.xz"));
  assert.ok(a.fragmentShader.includes("warmth * warmth * ocellusEnvironment.z;"));
- assert.equal(first.customProgramCacheKey(),"ocellus-stone-lighting-v3");
+ assert.equal(first.customProgramCacheKey(),"ocellus-stone-lighting-v4");
+ assert.ok(a.fragmentShader.includes("texture2D(stoneShadow, clamp(contactUv, 0., 1.)).a"));
+ assert.ok(a.fragmentShader.includes("mix(directionalShade,vec3(48.,45.,41.)/255.,contactCoverage)"));
+ assert.ok(a.fragmentShader.includes("pow((shadeSrgb + .055)/1.055,vec3(2.4))"));
  assert.ok(source.includes("this.lights.flamePosition.value.set(flameAnchor.x,flameAnchor.y,flameAnchor.z)"));
 });
