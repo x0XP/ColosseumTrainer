@@ -175,3 +175,14 @@ export function backdropCutOrigin(player:Readonly<{x:number;y:number}>|undefined
  if(!player||!Number.isFinite(player.x)||!Number.isFinite(player.y))return [6.5,5.5];
  return [player.x+.5,player.y-.5];
 }
+
+/** Sequence 14933: impact starts at cycle 30, sequence ends at 55.
+ * Presentation-only local bounce; no artificial early warning flash.
+ * Strength/radius are deliberately restrained estimates, not native lights. */
+export function explosionReflection(ageSeconds:number):readonly [number,number]{
+ if(!Number.isFinite(ageSeconds))return [0,1];
+ const cycles=ageSeconds*50;
+ if(cycles<30||cycles>=55)return [0,1];
+ const t=(cycles-30)/25;
+ return [.48*(1-t)*(1-t),.95+.3*t];
+}
