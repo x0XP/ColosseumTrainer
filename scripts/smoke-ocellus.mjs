@@ -1181,7 +1181,7 @@ try {
     glow.position?.length!==3||glow.expected?.length!==3||glow.position.some((v,i)=>Math.abs(v-glow.expected[i])>1e-6))
     throw Error("Native censer glow failed recovered flame placement: "+JSON.stringify(glow));
   if(glow.lightingPosition?.length!==3||glow.lightingPosition.some((v,i)=>!Number.isFinite(v)||Math.abs(v-glow.position[i]-(i===1?.49:0))>1e-6)||
-     glow.litSurfaces?.length!==2||glow.litSurfaces.some(key=>key!=="ocellus-stone-lighting-v5"))
+     glow.litSurfaces?.length!==2||glow.litSurfaces.some(key=>key!=="ocellus-stone-lighting-v6"))
     throw Error("Native censer stone illumination does not follow posed flame: "+JSON.stringify(glow));
   const shadows=glow.shadowChannels;
   if(!shadows?.raw||shadows.width!==864||shadows.height!==816||shadows.length!==864*816*4||
@@ -1487,6 +1487,20 @@ try {
   if(pulseProof.some(p=>p.warning===0||p.impact===0))throw Error("A complete explosion pulse was not rendered: "+JSON.stringify(pulseProof));
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-complete-explosion-timing.json"),JSON.stringify(pulseProof,null,2)+"\n");
   console.log("All twelve native explosion pulses rendered on their mark and impact ticks: "+JSON.stringify(pulseProof));
+  const lightSamples=(await call("Runtime.evaluate",{expression:"window.__ocellusExplosionLightSamples??[]",returnByValue:true})).result?.value??[];
+  const lightProof=firstCycleMarks.map(mark=>{
+    const samples=lightSamples.filter(s=>s.startedAt===mark);
+    for(const s of samples){
+      const cycles=s.age*50,t=(cycles-30)/25;
+      const expected=cycles>=30&&cycles<55?[s.tile.x+.5,s.tile.y-.5,.48*(1-t)*(1-t),.95+.3*t]:[0,0,0,1];
+      if(s.light?.length!==4||s.light.some((v,i)=>!Number.isFinite(v)||Math.abs(v-expected[i])>1e-6))
+        throw Error("Native explosion reflection differs from impact timeline: "+JSON.stringify(s));
+    }
+    return {mark,warning:samples.filter(s=>s.age<.6&&s.light[2]===0).length,
+      impact:samples.filter(s=>s.age>=.6&&s.age<1.1&&s.light[2]>0).length};
+  });
+  if(lightProof.some(p=>!p.warning||!p.impact))throw Error("Missing native explosion reflection pulse: "+JSON.stringify(lightProof));
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-explosion-light-proof.json"),JSON.stringify(lightProof,null,2)+"\n");
   const serverCueTrace=(await call("Runtime.evaluate",{expression:"window.__ocellusServerCueTrace??[]",returnByValue:true})).result?.value??[];
   const expectedServerCues=[[5,12490,0],[14,12638,0],[39,12497,0],[45,12638,0],...firstCycleMarks.map(t=>[t,12537,0])];
   for(const [tick,id,phase] of expectedServerCues){
