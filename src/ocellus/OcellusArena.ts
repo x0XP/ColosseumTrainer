@@ -84,15 +84,21 @@ function stoneFloorMesh(texture: THREE.Texture): THREE.Mesh {
  * It does not reproduce the missing 16472 room archive or affect collision.
  */
 /** Local CI counters distinguish a cache hit from another identical rebuild. */
-function recordNativePreparation(kind:"stone"|"backing",built:boolean){
- if(window.location.hostname!=="127.0.0.1"||window.location.search!=="?ocellus-ci=1")return;
- type Counts={built:number;reused:number};
+function nativePreparationStart():number|null{
+ return window.location.hostname==="127.0.0.1"&&window.location.search==="?ocellus-ci=1"?window.performance.now():null;
+}
+function recordNativePreparation(kind:"stone"|"backing",built:boolean,started:number|null){
+ if(started===null)return;
+ const elapsed=Math.max(0,window.performance.now()-started);
+ type Counts={built:number;reused:number;builtMs:number;reusedMs:number};
  const w=window as Window&{__ocellusNativePreparations?:Record<"stone"|"backing",Counts>};
- const counters=w.__ocellusNativePreparations??={stone:{built:0,reused:0},backing:{built:0,reused:0}};
+ const counters=w.__ocellusNativePreparations??={stone:{built:0,reused:0,builtMs:0,reusedMs:0},backing:{built:0,reused:0,builtMs:0,reusedMs:0}};
  counters[kind][built?"built":"reused"]++;
+ counters[kind][built?"builtMs":"reusedMs"]+=elapsed;
 }
 const preparedCliffBacking=createNativeBackingCache();
 function cliffMesh(inset: number, backingTiles: readonly Tile[],nativePositions:readonly number[],nativeColours:readonly number[]): THREE.Mesh {
+  const started=nativePreparationStart();
   let built=false;
   const backing=preparedCliffBacking(nativePositions,inset,()=>{
   built=true;
@@ -137,7 +143,7 @@ function cliffMesh(inset: number, backingTiles: readonly Tile[],nativePositions:
   const geo=new THREE.BufferGeometry();
   geo.setAttribute("position",new THREE.BufferAttribute(backing.positions,3));
   geo.setAttribute("color",new THREE.BufferAttribute(backing.colours,3));
-  recordNativePreparation("backing",built);
+  recordNativePreparation("backing",built,started);
   const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide}));
   mesh.name="ocellus-recessed-cliff-backing";
   return mesh;
@@ -307,13 +313,14 @@ async function loadNativeCurb(lighting: THREE.Texture,lights:ArenaLightUniforms)
  * shelf distances. Keep separate per-attempt GPU buffer ownership. */
 const preparedNativeStone=createNativeStoneCache();
 function indexedStoneGeometry(source:readonly number[],prepare:()=>ReturnType<typeof indexNativeStone>):THREE.BufferGeometry{
+ const started=nativePreparationStart();
  let built=false;
  const indexed=preparedNativeStone(source,()=>{built=true;return prepare();}),geo=new THREE.BufferGeometry();
- recordNativePreparation("stone",built);
  geo.setAttribute("position",new THREE.BufferAttribute(indexed.positions,3));
  geo.setAttribute("color",new THREE.BufferAttribute(indexed.colours,3));
  if(indexed.lipDistances)geo.setAttribute("lipDistance",new THREE.BufferAttribute(indexed.lipDistances,3));
  geo.setIndex(new THREE.BufferAttribute(indexed.indices,1));
+ recordNativePreparation("stone",built,started);
  return geo;
 }
 
