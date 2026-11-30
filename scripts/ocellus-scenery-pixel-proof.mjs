@@ -25,3 +25,18 @@ export function verifySceneryRaster(views,portrait){
  if(mobile[SCENERY_LAYERS[0]]<.003||mobile[SCENERY_LAYERS[1]]<.003)throw Error("Native portrait cliff/curb missing: "+JSON.stringify(mobile));
  return {maxima,minimum,mobile};
 }
+
+/** Verify actual stone-light raster contribution independently of mesh
+ * presence. One orbit may hide the censer; require visibility somewhere. */
+export function verifyFlameRaster(views){
+ if(!Array.isArray(views)||views.length!==4)throw Error("Four flame raster views required");
+ for(const view of views){
+  const area=view.width*view.height,f=view.flame;
+  if(!Number.isInteger(area)||area<1||!f||f.restored!==true||!Number.isInteger(f.changed)||f.changed<0||f.changed>area||
+    !Number.isFinite(f.fraction)||Math.abs(f.fraction-f.changed/area)>1e-8)
+    throw Error("Malformed native flame raster: "+JSON.stringify(view));
+ }
+ const maximum=Math.max(...views.map(v=>v.flame.changed));
+ if(maximum<1)throw Error("Native flame lighting has no visible raster contribution");
+ return {maximum,views:views.map(v=>({width:v.width,height:v.height,...v.flame}))};
+}
