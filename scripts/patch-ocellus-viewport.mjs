@@ -280,6 +280,29 @@ export function patchOcellusTextureWarmup(source){
 
 
 /** Sample the actual SDK render call before per-frame diagnostics. */
+/** Attribute renderer-list submissions without rendering another frame.
+ * Count list entries, not GL draws: double-sided/multipass materials
+ * may issue more than one draw for an entry. */
+export function summarizeOcellusRenderList(list){
+ const groups=new Map();
+ for(const pass of ["opaque","transparent","transmissive"]){
+  for(const entry of list[pass]??[]){
+   const object=entry.object,material=entry.material;
+   const names=[];
+   for(let node=object;node;node=node.parent)if(node.name)names.push(node.name);
+   const name=names.slice(0,3).join(" / ")||object.type||"unnamed";
+   const key=JSON.stringify([name,pass,material.type]);
+   const row=groups.get(key)??{name,pass,material:material.type,entries:0,groupEntries:0,instancedEntries:0,doubleSidedTransparent:0};
+   row.entries++;
+   if(entry.group)row.groupEntries++;
+   if(object.isInstancedMesh)row.instancedEntries++;
+   if(material.transparent&&material.side===2&&!material.forceSinglePass)row.doubleSidedTransparent++;
+   groups.set(key,row);
+  }
+ }
+ return [...groups.values()].sort((a,b)=>b.entries-a.entries);
+}
+
 export function patchOcellusFrameTiming(source){
  const anchor="      const outcome = this.render();";
  if(source.split(anchor).length!==2)throw Error("Pinned frame timing anchor changed");
@@ -288,7 +311,9 @@ export function patchOcellusFrameTiming(source){
         const ended=window.performance.now();
         type FrameTiming={at:number;renderMs:number;width:number;height:number;dpr:number;stage:string;tick:number;live:boolean;calls:number;triangles:number;attempt:number;sequence:number};
         type TimingCursor={player:object|null;attempt:number;sequence:number};
-        const w=window as Window&{__ocellusFrameSamples?:FrameTiming[];__ocellusFrameCursor?:TimingCursor};
+        type SubmissionRow={name:string;pass:string;material:string;entries:number;groupEntries:number;instancedEntries:number;doubleSidedTransparent:number};
+        type Peak={stage:string;tick:number;calls:number;triangles:number;width:number;height:number;rows:SubmissionRow[]};
+        const w=window as Window&{__ocellusFrameSamples?:FrameTiming[];__ocellusFrameCursor?:TimingCursor;__ocellusRenderPeaks?:Record<string,Peak>};
         const cursor=w.__ocellusFrameCursor??={player:null,attempt:0,sequence:0};
         const player=Trainer.player;
         if(player&&cursor.player!==player){cursor.player=player;cursor.attempt++;}
@@ -300,6 +325,14 @@ export function patchOcellusFrameTiming(source){
           const info=this.renderer.info.render;
           if(samples.length<4096)samples.push({at:now,renderMs:ended-now,width:this.renderer.domElement.width,height:this.renderer.domElement.height,
             dpr:window.devicePixelRatio,stage:view.frame.stage,tick:view.frame.tick,live:true,calls:info.calls,triangles:info.triangles,attempt:cursor.attempt,sequence:cursor.sequence});
+          const width=this.renderer.domElement.width,height=this.renderer.domElement.height,stage=view.frame.stage;
+          const peaks=w.__ocellusRenderPeaks??={};
+          const key=[width,height,stage,cursor.attempt].join(":");
+          if(!peaks[key]||info.calls>peaks[key].calls){
+            const lists=this.renderer.renderLists.get(this.scene,0);
+            ${summarizeOcellusRenderList.toString().replace("function summarizeOcellusRenderList(list)","function summarizeOcellusRenderList(list:Record<string,any[]>)").replace("const groups=new Map();","const groups=new Map<string,SubmissionRow>();")}
+            peaks[key]={stage,tick:view.frame.tick,calls:info.calls,triangles:info.triangles,width,height,rows:summarizeOcellusRenderList(lists as unknown as Record<string,any[]>)};
+          }
         }
       }`);
 }
