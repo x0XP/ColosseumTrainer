@@ -57,3 +57,11 @@ test("censer glow uses the posed local centre without changing the original fixt
  expect(p.z).toBeCloseTo(7.625);
  expect(fixture.tile).toEqual({x:8,y:8});
 });
+
+import {censerStandShadowPositions} from "../OcellusNativeScenery";
+test("native stand shadow uses the original fixture position, height and orientation",()=>{
+ const p=censerStandShadowPositions([0,0,0,1,.5,0,0,1,1]);
+ const expected=[8.5,.5,7.5,8.5,1,6.5,9.5,1.5,7.5];
+ p.forEach((v,i)=>expect(v).toBeCloseTo(expected[i]));
+ expect(()=>censerStandShadowPositions([1,2,3])).toThrow("Invalid censer shadow triangles");
+});
