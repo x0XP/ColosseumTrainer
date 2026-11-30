@@ -158,3 +158,35 @@ test("native cliff indexing keeps distinct per-face shelf distances at coinciden
  }
  expect(()=>indexNativeStone(p,c,new Float32Array(3))).toThrow("Invalid stone triangle attributes");
 });
+
+import {createNativeStoneCache} from "../OcellusNativeMesh";
+test("prepared native stone is reused by source identity with independent attempt arrays",()=>{
+ const cached=createNativeStoneCache(),source=[0,0,0,1,0,0,0,0,1];
+ const p=new Float32Array(source),c=new Float32Array(9).fill(.5),lip=new Float32Array(9).fill(10);
+ let prepares=0;
+ const prepare=()=>{prepares++;return indexNativeStone(p,c,lip);};
+ const first=cached(source,prepare),second=cached(source,prepare);
+ expect(prepares).toBe(1);
+ expect(first).toEqual(second);
+ expect(first.positions).not.toBe(second.positions);
+ expect(first.colours).not.toBe(second.colours);
+ expect(first.lipDistances).not.toBe(second.lipDistances);
+ expect(first.indices).not.toBe(second.indices);
+ first.positions[0]=999;first.colours[0]=1;first.lipDistances![0]=0;first.indices[0]=2;
+ const third=cached(source,prepare);
+ expect(third).toEqual(second);
+ expect(prepares).toBe(1);
+ cached([...source],prepare);expect(prepares).toBe(2);
+});
+test("prepared mesh cache retains index width and retries failed preparations",()=>{
+ const cached=createNativeStoneCache(),source=[1];
+ expect(()=>cached(source,()=>{throw Error("retry");})).toThrow("retry");
+ const p=new Float32Array(65538*3),c=new Float32Array(p.length);
+ for(let i=0;i<65538;i++)p[i*3]=i;
+ const first=cached(source,()=>indexNativeStone(p,c)),second=cached(source,()=>{throw Error("unexpected rebuild");});
+ expect(first.indices).toBeInstanceOf(Uint32Array);
+ expect(second.indices).toBeInstanceOf(Uint32Array);
+ expect(second.indices[65537]).toBe(65537);
+ expect(second.lipDistances).toBeUndefined();
+ expect(second.indices).not.toBe(first.indices);
+});
