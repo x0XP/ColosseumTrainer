@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { cliffLipDistances } from "./OcellusCliffLip";
 import { floorLighting } from "./OcellusFloorLighting";
-import { bossShadowLift, bossDeathShadow, flameGlowScale, SHADOW_PADDING_TILES, SHADOW_RAY_X, SHADOW_RAY_Z, stoneGrade, cliffFacetExposure, rimReflectionPixels, environmentLightAt, fragmentLight, playerContactPosition, nativeRockHeightAssignment, backdropCutOrigin, holeReflectionStrength } from "./OcellusArenaLighting";
+import { bossShadowLift, bossDeathShadow, flameGlowScale, SHADOW_PADDING_TILES, SHADOW_RAY_X, SHADOW_RAY_Z, stoneGrade, cliffFacetExposure, rimReflectionPixels, environmentLightAt, fragmentLight, playerContactPosition, nativeRockHeightAssignment, backdropCutOrigin, holeReflectionStrength, explosionReflection } from "./OcellusArenaLighting";
 import { starfieldLevels } from "./OcellusStarfield";
 import {
   CacheRenderInstancedModel, CacheRenderReferences,
@@ -151,6 +151,7 @@ type ArenaLightUniforms={
  holeReflection:{value:number};
  innerFragment:{value:THREE.Vector4};
  outerFragment:{value:THREE.Vector4};
+ explosion:{value:THREE.Vector4};
  playerContact:{value:THREE.Vector3};
 };
 // MeshBasic r163 applies map and vertex colours before alphamap. Insert
@@ -163,14 +164,17 @@ function appendArenaLighting(fragmentShader:string,code:string):string{
 function addFragmentLighting(shader:{uniforms:Record<string,THREE.IUniform>;vertexShader:string;fragmentShader:string},lights:ArenaLightUniforms,strength:number){
  shader.uniforms.ocellusInnerFragment=lights.innerFragment;
  shader.uniforms.ocellusOuterFragment=lights.outerFragment;
+ shader.uniforms.ocellusExplosion=lights.explosion;
  shader.uniforms.ocellusPlayerContact=lights.playerContact;
  shader.vertexShader="varying vec3 fragmentReceiver;\n"+shader.vertexShader.replace("#include <begin_vertex>",`#include <begin_vertex>\nfragmentReceiver=position-vec3(0.,${GROUND_OVERLAY_Y.toFixed(6)},0.);`);
  shader.fragmentShader=`varying vec3 fragmentReceiver;\n uniform vec4 ocellusInnerFragment;\n uniform vec4 ocellusOuterFragment;
+ uniform vec4 ocellusExplosion;
  uniform vec3 ocellusPlayerContact;\n float fragmentReflection(vec4 light){\n   float d=length(vec3(fragmentReceiver.xz-light.xy,fragmentReceiver.y*1.5));\n   float falloff=1.-smoothstep(0.,max(light.w,.01),d);\n   return light.z*falloff*falloff;\n }\n `+appendArenaLighting(shader.fragmentShader,`vec2 playerOffset=(fragmentReceiver.xz-ocellusPlayerContact.xy)/vec2(.42,.32);
  float contact=1.-smoothstep(.1,1.,length(playerOffset));
  float contactHeight=1.-smoothstep(.02,.12,abs(fragmentReceiver.y));
  diffuseColor.rgb*=1.-.18*contact*contactHeight*ocellusPlayerContact.z;
- diffuseColor.rgb+=vec3(.014,.070,.064)*(fragmentReflection(ocellusInnerFragment)+fragmentReflection(ocellusOuterFragment))*${strength.toFixed(2)};`);
+ diffuseColor.rgb+=vec3(.014,.070,.064)*(fragmentReflection(ocellusInnerFragment)+fragmentReflection(ocellusOuterFragment))*${strength.toFixed(2)};
+ diffuseColor.rgb+=vec3(.037,.008,.063)*fragmentReflection(ocellusExplosion)*${strength.toFixed(2)};`);
 }
 function addEnvironmentLighting(shader:{uniforms:Record<string,THREE.IUniform>;vertexShader:string;fragmentShader:string},lights:ArenaLightUniforms){
  shader.uniforms.ocellusRimField=lights.rimField;
@@ -244,7 +248,7 @@ async function loadNativeFoundation(lights:ArenaLightUniforms): Promise<{ mesh: 
     addEnvironmentLighting(shader,lights);
     nativeRockDepth(shader);
   };
-  material.customProgramCacheKey=()=>"ocellus-native-foundation-depth-v6";
+  material.customProgramCacheKey=()=>"ocellus-native-foundation-depth-v7";
   const mesh = new THREE.Mesh(geo,material);
   mesh.name = "ocellus-native-rock-foundation";
   return { mesh, backingTiles: data.backingTiles, sample:nativeCliffSampler(data.positions,data.vertexColors),nativePositions:data.positions };
@@ -331,7 +335,7 @@ function stoneLightingMaterial(lighting: THREE.Texture,lights:ArenaLightUniforms
     addEnvironmentLighting(shader,lights);
     shader.fragmentShader=shader.fragmentShader.replace("warmth * warmth;","warmth * warmth * ocellusEnvironment.z;");
   };
-  material.customProgramCacheKey=()=>"ocellus-stone-lighting-v5";
+  material.customProgramCacheKey=()=>"ocellus-stone-lighting-v6";
   return material;
 }
 
@@ -386,7 +390,7 @@ function makeVoidLayer(tiles: readonly Tile[], stars: THREE.Texture,lights:Arena
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   }));
   surface.material.onBeforeCompile=shader=>addFragmentLighting(shader,lights,.65);
-  surface.material.customProgramCacheKey=()=>"ocellus-flood-fragment-light-v3";
+  surface.material.customProgramCacheKey=()=>"ocellus-flood-fragment-light-v4";
   surface.name="ocellus-void-surface";
   const rim=new THREE.Mesh(rimGeometry(tiles), new THREE.MeshBasicMaterial({
     vertexColors: true, side: THREE.DoubleSide, transparent: true,
@@ -430,7 +434,7 @@ class ArenaModel implements Model {
     flamePosition:{value:new THREE.Vector3(initialFlameAnchor.x,initialFlameAnchor.y,initialFlameAnchor.z)},
     holeReflection:{value:holeReflectionStrength("lead-in")},
     innerFragment:{value:new THREE.Vector4(0,0,0,1)},outerFragment:{value:new THREE.Vector4(0,0,0,1)},
-    playerContact:{value:new THREE.Vector3(0,0,0)}};
+    explosion:{value:new THREE.Vector4(0,0,0,1)},playerContact:{value:new THREE.Vector3(0,0,0)}};
   private readonly contactMap=contactTexture();
   private readonly flameGlow=new THREE.Sprite(new THREE.SpriteMaterial({
     map:this.contactMap,color:0xffa535,transparent:true,opacity:.18,
@@ -589,6 +593,17 @@ class ArenaModel implements Model {
     };
     updateFragment("inner-orb",this.lights.innerFragment.value);
     updateFragment("outer-orb",this.lights.outerFragment.value);
+    const explosion=effectCue(state,"explosion");
+    const impact=explosion?nativeEffectPlaybackAt(explosion,visualTick,progress):null;
+    const [impactStrength,impactRadius]=impact&&!impact.finished?explosionReflection(impact.elapsed):[0,1];
+    const reflection=this.lights.explosion.value;
+    if(explosion&&impactStrength>0)reflection.set(explosion.tile.x+.5,explosion.tile.y-.5,impactStrength,impactRadius);
+    else reflection.set(0,0,0,1);
+    if(explosion&&impact&&window.location.hostname==="127.0.0.1"&&window.location.search==="?ocellus-ci=1"){
+      const w=window as Window&{__ocellusExplosionLightSamples?:Array<{tick:number;startedAt:number;age:number;tile:Tile;light:number[]}>};
+      const samples=w.__ocellusExplosionLightSamples??=[];
+      if(samples.length<4000)samples.push({tick:visualTick,startedAt:explosion.startedAt,age:impact.elapsed,tile:explosion.tile,light:reflection.toArray()});
+    }
     const flameAnchor=this.readFlameAnchor(progress);
     this.lights.flamePosition.value.set(flameAnchor.x,flameAnchor.y,flameAnchor.z);
     this.flameGlow.position.set(flameAnchor.x,GROUND_OVERLAY_Y+flameAnchor.y,flameAnchor.z);
