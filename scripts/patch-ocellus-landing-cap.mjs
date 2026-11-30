@@ -16,12 +16,15 @@ export function patchOcellusLandingCap(source){
 }
 
 /** Ordinary player attacks on an opted-in boss retain the actual roll
- * until its landing-time modifiers run. Special attacks keep their existing
- * stat drain/healing semantics until those callbacks have been audited. */
+ * until its landing-time modifiers run. Toxic Siphon explicitly opts in:
+ * it heals from damageRoll, not the capped projectile damage. Other specials
+ * keep their current stat-drain semantics until independently audited. */
 export function patchOcellusWeaponLaunchCap(source){
  const replace=(a,b)=>{if(source.split(a).length!==2)throw Error("Pinned weapon launch cap anchor changed: "+a);source=source.replace(a,b);};
+ // The marker is set only on Toxic Siphon's local bonus copy.
+ if(source.includes("export interface AttackBonuses {"))replace("export interface AttackBonuses {","export interface AttackBonuses {\n  ocellusDeferSpecialHpCap?: boolean;");
  replace("export class Weapon extends Equipment {",`function deferNpcHpCap(from:Unit,to:Unit,bonuses:AttackBonuses):boolean{
-  return from.type===UnitTypes.PLAYER&&to.type===UnitTypes.MOB&&!bonuses.isSpecialAttack&&
+  return from.type===UnitTypes.PLAYER&&to.type===UnitTypes.MOB&&(!bonuses.isSpecialAttack||bonuses.ocellusDeferSpecialHpCap===true)&&
     (to as Unit&{ocellusLandingHpCap?:boolean}).ocellusLandingHpCap===true;
 }
 export class Weapon extends Equipment {`);
@@ -41,12 +44,18 @@ export class Weapon extends Equipment {`);
 export function patchOcellusProjectileLaunchCap(source){
  const replace=(a,b)=>{if(source.split(a).length!==2)throw Error("Pinned projectile launch cap anchor changed: "+a);source=source.replace(a,b);};
  replace("  consumeTargetMaxDamageRoll?: boolean;",
-  "  consumeTargetMaxDamageRoll?: boolean;\n  /** Ordinary Ocellus hits are capped after landing modifiers. */\n  deferTargetHpCap?: boolean;");
+  "  consumeTargetMaxDamageRoll?: boolean;\n  /** Opted-in Ocellus hits are capped after landing modifiers. */\n  deferTargetHpCap?: boolean;");
  replace("    if (!targetIsLocation(to) && this.damage > to.currentStats.hitpoint) {",
   "    if (!options.deferTargetHpCap && !targetIsLocation(to) && this.damage > to.currentStats.hitpoint) {");
  return source;
 }
 
+export function patchOcellusToxicSiphonLaunchCap(source){
+ const anchor="    bonuses.isSpecialAttack = true;";
+ if(source.split(anchor).length!==2)throw Error("Pinned Toxic Siphon launch marker changed");
+ // Copy rather than persist a marker on the caller's shared bonus object.
+ return source.replace(anchor,"    bonuses={...bonuses,isSpecialAttack:true,ocellusDeferSpecialHpCap:true};");
+}
 export function verifyOcellusLaunchCap(){
  const weaponFixture=`export class Weapon extends Equipment {
   rollDamage(from,to,bonuses){
@@ -82,10 +91,10 @@ export function verifyOcellusLaunchCap(){
  const UnitTypes={PLAYER:1,MOB:2};
  const P=new Function("targetIsLocation",patchOcellusProjectileLaunchCap("  consumeTargetMaxDamageRoll?: boolean;\n"+projectileFixture).split("\n").filter(l=>!l.includes("?:")&&!l.includes("/**")).join("\n")+"\nreturn Projectile;")(()=>false);
  const W=new Function("Equipment","UnitTypes","Projectile",patchOcellusWeaponLaunchCap(weaponFixture).replace("export class","class").replace("from:Unit,to:Unit,bonuses:AttackBonuses):boolean","from,to,bonuses)").replace("(to as Unit&{ocellusLandingHpCap?:boolean})","to")+"\nreturn Weapon;")(class {},UnitTypes,P);
- const run=(roll,hp,{opt=true,attacker=1,target=2,special=false,blocked=false,impactHp=hp,reduction=0.4}={})=>{
+ const run=(roll,hp,{opt=true,attacker=1,target=2,special=false,siphon=false,blocked=false,impactHp=hp,reduction=0.4}={})=>{
   const w=new W();
   const to={type:target,ocellusLandingHpCap:opt,currentStats:{hitpoint:hp}};
-  const ok=w.attack({roll,type:attacker},to,{isSpecialAttack:special,blocked});
+  const ok=w.attack({roll,type:attacker},to,{isSpecialAttack:special,ocellusDeferSpecialHpCap:siphon,blocked});
   if(!ok)return false;
   const landed=Math.min(impactHp,Math.floor(w.projectile.damage*reduction));
   return [w.projectile.damage,w.xp,landed];
@@ -98,7 +107,13 @@ export function verifyOcellusLaunchCap(){
   ["miss",run(0,15),[0,0,0]],
   ["blocked",run(50,15,{blocked:true}),[0,0,0]],
   ["weapon hard cap",run(150,15),[100,15,15]],
-  ["special attack unchanged",run(50,15,{special:true}),[15,15,6]],
+  ["special attack opt-in and scope",[
+    run(50,15,{special:true}),
+    run(50,15,{special:true,siphon:true}),
+    run(50,15,{special:true,siphon:true,opt:false}),
+    run(50,15,{special:true,siphon:true,blocked:true}),
+    run(150,15,{special:true,siphon:true}),
+  ],[[15,15,6],[50,15,15],[15,15,6],[0,0,0],[100,15,15]]],
   ["rift or other unmarked target",run(50,15,{opt:false}),[15,15,6]],
   ["NPC attacker",run(50,15,{attacker:2}),[15,15,6]],
   ["player target",run(50,15,{target:1}),[15,15,6]],
@@ -107,6 +122,10 @@ export function verifyOcellusLaunchCap(){
  for(const [name,actual,expected] of cases){
   if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error("Launch cap fixture "+name+": "+JSON.stringify(actual));
  }
+ const markerFixture=`function spec(bonuses){\n    bonuses.isSpecialAttack = true;\n    return bonuses;\n }`;
+ const spec=new Function(patchOcellusToxicSiphonLaunchCap(markerFixture)+"\nreturn spec;")();
+ const incoming={other:7};const marked=spec(incoming);
+ if(incoming.isSpecialAttack!==undefined||incoming.ocellusDeferSpecialHpCap!==undefined||marked.other!==7||!marked.isSpecialAttack||!marked.ocellusDeferSpecialHpCap)throw Error("Toxic Siphon marker leaked or missing");
  return cases.length;
 }
 
@@ -115,12 +134,15 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const root=path.slice(0,path.lastIndexOf("/"));
  const weaponPath=root+"/gear/Weapon.ts";
  const projectilePath=root+"/weapons/Projectile.ts";
+ const siphonPath=root+"/../content/weapons/Blowpipe.ts";
  // Validate all anchors and execute the fixture before mutating any file.
  const unit=patchOcellusLandingCap(readFileSync(path,"utf8"));
  const weapon=patchOcellusWeaponLaunchCap(readFileSync(weaponPath,"utf8"));
  const projectile=patchOcellusProjectileLaunchCap(readFileSync(projectilePath,"utf8"));
+ const siphon=patchOcellusToxicSiphonLaunchCap(readFileSync(siphonPath,"utf8"));
  console.log("Ocellus launch cap fixture: "+verifyOcellusLaunchCap()+" checks passed");
  writeFileSync(path,unit);
  writeFileSync(weaponPath,weapon);
  writeFileSync(projectilePath,projectile);
+ writeFileSync(siphonPath,siphon);
 }
