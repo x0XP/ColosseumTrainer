@@ -470,6 +470,10 @@ class ArenaModel implements Model {
     this.flameGlow.position.set(glowAnchor.x,GROUND_OVERLAY_Y+glowAnchor.y,glowAnchor.z);
     this.root.add(this.bossShadow,this.flameGlow);
     this.root.name="ocellus-arena";
+    // Local browser diagnostics can isolate stone illumination without
+    // changing animation, the sprite, or the actual gameplay state.
+    if(window.location.hostname==="127.0.0.1"&&window.location.search==="?ocellus-ci=1")
+      this.root.userData.ocellusFlameIntensity=this.lights.environment.value;
     this.inner.name="ocellus-inner-void";
     this.outer.name="ocellus-outer-void";
     this.inner.visible=false;
