@@ -15,7 +15,7 @@ import { effectCue, orbDepartureCue, nativeEffectPlaybackAt } from "./OcellusVis
 import type { EffectLayer } from "./OcellusVisualCues";
 import { cliffBoundarySegments, insetCliffBoundary, voidSurfaceTriangles, voidRimVertices, nativeVoidUv, stoneSurfaceTriangles, voidRimSegments } from "./OcellusArenaTopology";
 import { loadBackdrop, loadArenaJson, loadArenaImage } from "./OcellusArenaAssets";
-import {NATIVE_FOUNDATION_TOP_Y,NATIVE_FOUNDATION_MIN_Y,NATIVE_SCENERY_MAX_Y,ARENA_ABYSS_RGB,cliffBackingDepthProfile,cliffVisibility,nativeCliffSampler,nativeCliffSection,nativeBackingPoint,NATIVE_CLIFF_FADE_END,CLIFF_BOTTOM_Y} from "./OcellusNativeMesh";
+import {NATIVE_FOUNDATION_TOP_Y,NATIVE_FOUNDATION_MIN_Y,NATIVE_SCENERY_MAX_Y,ARENA_ABYSS_RGB,cliffBackingDepthProfile,cliffVisibility,nativeCliffSampler,nativeCliffSection,nativeBackingPoint,NATIVE_CLIFF_FADE_END,CLIFF_BOTTOM_Y,indexNativeStone} from "./OcellusNativeMesh";
 import { fixtureHeight, fixtureRotation, OCELLUS_CENSER_FIXTURES, nativeSceneryAge } from "./OcellusNativeScenery";
 import { VOID_RIM_COLOR, VOID_RIM_DEPTH } from "./OcellusStone";
 import type { NativeFixture } from "./OcellusNativeScenery";
@@ -269,12 +269,20 @@ async function loadNativeCurb(lighting: THREE.Texture,lights:ArenaLightUniforms)
     gradeStone(colour,stoneWeight).multiplyScalar(1+(STONE_EXPOSURE-1)*stoneWeight);
     colours.set([colour.r,colour.g,colour.b],i);
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position",new THREE.BufferAttribute(points,3));
-  geo.setAttribute("color",new THREE.BufferAttribute(colours,3));
+  const geo = indexedStoneGeometry(points,colours);
   const mesh = new THREE.Mesh(geo, stoneLightingMaterial(lighting,lights));
   mesh.name="ocellus-native-curb";
   return mesh;
+}
+
+/** Only position and colour are shader inputs on these two surfaces.
+ * Keep separate per-attempt GPU buffer ownership and exact face order. */
+function indexedStoneGeometry(points:Float32Array,colours:Float32Array):THREE.BufferGeometry{
+ const indexed=indexNativeStone(points,colours),geo=new THREE.BufferGeometry();
+ geo.setAttribute("position",new THREE.BufferAttribute(indexed.positions,3));
+ geo.setAttribute("color",new THREE.BufferAttribute(indexed.colours,3));
+ geo.setIndex(new THREE.BufferAttribute(indexed.indices,1));
+ return geo;
 }
 
 /** Apply the same world-space lighting to the native floor and its raised
@@ -322,9 +330,7 @@ async function loadNativeFlatFloor(lighting: THREE.Texture,lights:ArenaLightUnif
   points[i+1]+=GROUND_OVERLAY_Y;
   gradeStone(colour.setHex(data.vertexColors[i/3]),1).multiplyScalar(STONE_EXPOSURE);colours.set([colour.r,colour.g,colour.b],i);
  }
- const geo=new THREE.BufferGeometry();
- geo.setAttribute("position",new THREE.BufferAttribute(points,3));
- geo.setAttribute("color",new THREE.BufferAttribute(colours,3));
+ const geo=indexedStoneGeometry(points,colours);
  const material=stoneLightingMaterial(lighting,lights);
  const mesh=new THREE.Mesh(geo,material);mesh.name="ocellus-native-flat-floor";return mesh;
 }
