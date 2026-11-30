@@ -40,3 +40,16 @@ export function nativeSceneryAge(tick:number,progress:number):number{
  const phase=Number.isFinite(progress)?Math.max(0,Math.min(1,progress)):0;
  return (whole+phase)*.6;
 }
+
+/** Cache 2746, model 62739, upper flame bind-pose vertices (Y > 1.8):
+ * bounds Y 1.921875..2.484375. Use their bounding-box centre, not the
+ * bowl or lower translucent flame base. Transform into the SDK basis.
+ * This anchors the presentation glow; the native animated model is intact. */
+export const NATIVE_CENSER_FLAME_CENTRE={x:0,y:2.203125,z:-.0078125} as const;
+export function censerGlowAnchor(fixture:NativeFixture){
+ const rotation=fixtureRotation(fixture)+Math.PI/2;
+ const {x,y,z}=NATIVE_CENSER_FLAME_CENTRE;
+ return {x:fixture.tile.x+.5+x*Math.cos(rotation)+z*Math.sin(rotation),
+  y:fixtureHeight(fixture)+y,
+  z:fixture.tile.y-.5-x*Math.sin(rotation)+z*Math.cos(rotation)};
+}
