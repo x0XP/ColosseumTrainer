@@ -162,3 +162,16 @@ test("ready fragment visibility is shared by both views and follows the recovery
  expect(fragmentVisibleAt(immediate,maturity)).toBe(false);
  expect(fragmentVisibleAt(orb,view(36,[orb]))).toBe(false);
 });
+
+import { visualTickAt, OCELLUS_DEATH_TICKS, OCELLUS_VICTORY_COUNTDOWN } from "../OcellusPresentation";
+test("victory advances only visual age without changing the frozen mechanic frame",()=>{
+ const frame=stageAt(18);
+ const cue=effectCue({...view(18,[]),impactMark:{void:"inner",pulse:0,tile:at(5,1)}},"explosion")!;
+ expect(visualTickAt(frame.tick,null,false)).toBe(18);
+ expect(visualTickAt(frame.tick,OCELLUS_VICTORY_COUNTDOWN,false)).toBe(18);
+ expect(visualTickAt(frame.tick,OCELLUS_DEATH_TICKS,false)).toBe(18);
+ expect(nativeEffectPlaybackAt(cue,visualTickAt(frame.tick,OCELLUS_DEATH_TICKS-1,false),0).finished).toBe(true);
+ expect(visualTickAt(frame.tick,null,true)).toBe(18+OCELLUS_DEATH_TICKS);
+ expect(visualTickAt(0,null,false)).toBe(0);
+ expect(frame.tick).toBe(18);
+});
