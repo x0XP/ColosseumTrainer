@@ -234,7 +234,8 @@ test("native flame raster proof requires actual RGB changes and restores the liv
 import {patchOcellusFrameTiming} from "./patch-ocellus-viewport.mjs";
 import {summarizeFrameBenchmark} from "./ocellus-frame-benchmark.mjs";
 test("render cadence groups consecutive same-phase frames and separates submission cost",()=>{
- const sample=(at,over={})=>({at,renderMs:2,width:800,height:600,dpr:1,tick:10,stage:"inner-void",live:true,calls:20,triangles:1000,...over});
+ let sequence=0;
+ const sample=(at,over={})=>({at,renderMs:2,width:800,height:600,dpr:1,tick:10,stage:"inner-void",live:true,calls:20,triangles:1000,attempt:1,sequence:++sequence,...over});
  const samples=[sample(0),sample(20,{renderMs:4}),sample(60,{renderMs:6}),sample(80,{stage:"after-inner",tick:30}),sample(100,{stage:"after-inner",tick:30}),sample(150,{width:390,height:720,dpr:2,tick:31,stage:"after-inner"}),sample(180,{width:390,height:720,dpr:2,tick:32,stage:"after-inner"})];
  const out=summarizeFrameBenchmark(samples);
  assert.equal(out.length,3);assert.equal(out[0].frames,3);assert.equal(out[0].intervals,2);
@@ -243,10 +244,14 @@ test("render cadence groups consecutive same-phase frames and separates submissi
  assert.equal(out[0].intervalMedianMs,20);assert.equal(out[0].intervalP95Ms,40);
  assert.equal(out[1].intervals,1);assert.equal(out[2].intervals,1);
  assert.throws(()=>summarizeFrameBenchmark([]),/Missing/);
- assert.throws(()=>summarizeFrameBenchmark([sample(0),sample(0)]),/Invalid/);
+ assert.throws(()=>summarizeFrameBenchmark([sample(1),sample(0)]),/Invalid/);
+ const isolated=summarizeFrameBenchmark([sample(0,{sequence:100}),sample(20,{sequence:101}),sample(900,{sequence:103}),sample(920,{sequence:104}),sample(1900,{attempt:2,sequence:105}),sample(1920,{attempt:2,sequence:106}),sample(1920,{attempt:2,sequence:107})])[0];
+ assert.equal(isolated.frames,7);assert.equal(isolated.intervals,3);assert.equal(isolated.observedFps,50);
  assert.throws(()=>summarizeFrameBenchmark([sample(0),sample(1,{renderMs:-1})]),/Invalid/);
  const patched=patchOcellusFrameTiming("      const outcome = this.render();");
- assert.match(patched,/ocellusViewportDiagnostics\(\)&&outcome.kind==="rendered"/);
+ assert.match(patched,/if\(ocellusViewportDiagnostics\(\)\)/);
+ assert.match(patched,/outcome.kind==="rendered"&&r\?\.world\?\.isPaused===false/);
+ assert.match(patched,/cursor.sequence\+\+/);
  assert.match(patched,/const ended=window.performance.now\(\)/);
  assert.match(patched,/samples.length<4096/);
  assert.throws(()=>patchOcellusFrameTiming(""),/anchor changed/);
