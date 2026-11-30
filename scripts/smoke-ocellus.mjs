@@ -7,7 +7,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import {gunzipSync} from "node:zlib";
-import {validateSceneryRaster,verifySceneryRaster} from "./ocellus-scenery-pixel-proof.mjs";
+import {validateSceneryRaster,verifySceneryRaster,verifyFlameRaster} from "./ocellus-scenery-pixel-proof.mjs";
 import {EXPLOSION_FRAME_LENGTHS} from "./audit-ocellus-spot-assets.mjs";
 
 const root = path.resolve("dist");
@@ -2074,7 +2074,9 @@ try {
   const orbitRestored=await orbitBy(Math.PI/2);
   if(angularDistance(orbitRestored.yaw,orbitStart)>.08)throw Error("Native scenery orbit did not return to initial yaw");
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-orbit-proof.json"),JSON.stringify({views:orbitProof,restored:orbitRestored},null,2)+"\n");
-  console.log("Native scenery captured at four player-relative camera angles.");
+  const flameRaster=verifyFlameRaster(orbitRasters);
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-flame-raster-proof.json"),JSON.stringify(flameRaster,null,2)+"\n");
+  console.log("Native scenery captured at four player-relative camera angles; warm-light raster contribution: "+flameRaster.maximum+" pixels.");
   // Last diagnostic: exercise actual attached graphics on the loaded player,
   // after the encounter, equipment, camera and resize assertions have passed.
   const channelResult=await call("Runtime.evaluate",{expression:`(() => {
