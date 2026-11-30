@@ -52,3 +52,30 @@ test("rim reflection uses one static raster and independent upload buffers",()=>
  assert.equal(rasters,1);assert.notEqual(first,second);assert.notEqual(first.data,second.data);
  assert.equal(second.data[0],1);assert.equal(second.needsUpdate,true);
 });
+
+import {ShaderLib as threeShaderLib} from "three";
+
+test("arena shader composes map, vertex colour, base shadow, reflections and cliff fade in order",()=>{
+ const source=readFileSync(new URL("../src/ocellus/OcellusArena.ts",import.meta.url),"utf8");
+ const body=source.slice(source.indexOf("function appendArenaLighting("),source.indexOf("async function loadNativeFoundation"))
+  .replace("fragmentShader:string,code:string):string","fragmentShader,code)")
+  .replaceAll("shader:{uniforms:Record<string,THREE.IUniform>;vertexShader:string;fragmentShader:string},lights:ArenaLightUniforms,strength:number","shader,lights,strength")
+  .replaceAll("shader:{uniforms:Record<string,THREE.IUniform>;vertexShader:string;fragmentShader:string},lights:ArenaLightUniforms","shader,lights")
+  .replace("shader:{vertexShader:string;fragmentShader:string}","shader");
+ const api=new Function("GROUND_OVERLAY_Y","REFLECTION_PADDING","BOARD_WIDTH","BOARD_HEIGHT","CLIFF_BOTTOM_Y","NATIVE_FOUNDATION_TOP_Y","NATIVE_CLIFF_FADE_END","nativeRockHeightAssignment",body+"\nreturn {appendArenaLighting,addFragmentLighting,addEnvironmentLighting,nativeRockDepth};")(-.49,2,14,13,-4,-.0078,-6,y=>"nativeRockY=position.y-("+y+");");
+ // The installed Three.js MeshBasic shader is the actual production anchor.
+ const ShaderLib=threeShaderLib;
+ const shader={vertexShader:ShaderLib.basic.vertexShader,fragmentShader:ShaderLib.basic.fragmentShader,uniforms:{}};
+ const lights={rimField:{value:1},environment:{value:2},innerFragment:{value:3},outerFragment:{value:4},playerContact:{value:5}};
+ shader.fragmentShader=shader.fragmentShader.replace("#include <color_fragment>","#include <color_fragment>\n// native shadow and lip");
+ api.addEnvironmentLighting(shader,lights);api.nativeRockDepth(shader);
+ let previous=-1;
+ for(const token of ["#include <map_fragment>","#include <color_fragment>","// native shadow and lip","float reflected=","vec2 playerOffset=","float rockVisibility=","#include <alphamap_fragment>"]){
+  const at=shader.fragmentShader.indexOf(token);assert.ok(at>previous,token);previous=at;
+ }
+ assert.equal(shader.uniforms.ocellusInnerFragment,lights.innerFragment);
+ const flood={vertexShader:ShaderLib.basic.vertexShader,fragmentShader:ShaderLib.basic.fragmentShader,uniforms:{}};
+ api.addFragmentLighting(flood,lights,.65);
+ assert.ok(flood.fragmentShader.indexOf("vec2 playerOffset=")>flood.fragmentShader.indexOf("#include <color_fragment>"));
+ assert.throws(()=>api.appendArenaLighting("","test"),/anchor changed/);
+});
