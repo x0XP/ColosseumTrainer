@@ -124,3 +124,22 @@ test("native stone illumination shares the posed flame anchor without changing t
  assert.ok(a.fragmentShader.includes("pow((shadeSrgb + .055)/1.055,vec3(2.4))"));
  assert.ok(source.includes("this.lights.flamePosition.value.set(flameAnchor.x,flameAnchor.y,flameAnchor.z)"));
 });
+
+test("native CPU preparation timing records initial builds and retry copies separately",()=>{
+ const source=readFileSync(new URL("../src/ocellus/OcellusArena.ts",import.meta.url),"utf8");
+ const body=source.slice(source.indexOf("function nativePreparationStart()"),source.indexOf("const preparedCliffBacking"))
+  .replace("():number|null","()").replace('kind:"stone"|"backing",built:boolean,started:number|null','kind,built,started')
+  .replace('type Counts={built:number;reused:number;builtMs:number;reusedMs:number};','')
+  .replace('window as Window&{__ocellusNativePreparations?:Record<"stone"|"backing",Counts>}','window');
+ let now=100;
+ const w={location:{hostname:"127.0.0.1",search:"?ocellus-ci=1"},performance:{now:()=>now}};
+ const api=new Function("window",body+"\nreturn {nativePreparationStart,recordNativePreparation};")(w);
+ let started=api.nativePreparationStart();now+=25;api.recordNativePreparation("stone",true,started);
+ started=api.nativePreparationStart();now+=3;api.recordNativePreparation("stone",false,started);
+ started=api.nativePreparationStart();now+=12;api.recordNativePreparation("backing",true,started);
+ assert.deepEqual(w.__ocellusNativePreparations,{stone:{built:1,reused:1,builtMs:25,reusedMs:3},backing:{built:1,reused:0,builtMs:12,reusedMs:0}});
+ w.location.hostname="example.com";
+ assert.equal(api.nativePreparationStart(),null);
+ api.recordNativePreparation("backing",false,null);
+ assert.equal(w.__ocellusNativePreparations.backing.reused,0);
+});
