@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {patchRangedSpeed,patchScytheTargets,patchRangedStyleBonus,patchScytheStyleBonus} from "./patch-ocellus-weapons.mjs";
+import {patchRangedSpeed,patchScytheTargets,patchRangedStyleBonus,patchScytheStyleBonus,patchInsufficientSpecialEnergy} from "./patch-ocellus-weapons.mjs";
 
 for(const [weapon,slow] of [["TwistedBow",6],["Blowpipe",3]]){
  test(weapon+" accurate/longrange use base speed, rapid is one tick faster",()=>{
@@ -74,4 +74,26 @@ test("Scythe uses slash/crush and +3 accurate attack without altering shared bon
   w.style=style;assert.deepEqual(w.attack(new Player(),{},input),{overallMultiplier:.8,attackStyle,styleBonus});
  }
  assert.deepEqual(input,{overallMultiplier:.8});assert.equal(w.attack({}, {},input),input);
+});
+
+test("underfunded special falls back to an ordinary attack on the same tick",()=>{
+ const source="  attack(): boolean {\n    if (this.manualSpellCastSelection) {\n      const target = this.aggro;\n      this.manualSpellCastSelection.cast(this, target);\n      this.manualSpellCastSelection = null;\n      this.interruptCombat();\n      this.destinationLocation = this.location;\n    } else {\n      // use equipped weapon\n      if (this.equipment.weapon) {\n        if (this.equipment.weapon.hasSpecialAttack() && this.useSpecialAttack) {\n          if (this.currentStats.specialAttack >= this.equipment.weapon.specialAttackDrain()) {\n            const didSpecialAttack = this.equipment.weapon.specialAttack(this, this.aggro as Unit /* hack */);\n            if (didSpecialAttack) {\n              this.currentStats.specialAttack -= this.equipment.weapon.specialAttackDrain();\n              this.regenTimer.specUsed();\n            }\n            return didSpecialAttack;\n          }\n          this.useSpecialAttack = false;\n        } else {\n          const bonuses: AttackBonuses = {};\n          if (this.equipment.helmet && this.equipment.helmet.itemName === ItemName.SLAYER_HELMET_I) {\n            bonuses.gearMeleeMultiplier = 7 / 6;\n            bonuses.gearRangeMultiplier = 1.15;\n            bonuses.gearMageMultiplier = 1.15;\n          }\n\n          return this.equipment.weapon.attack(this, this.aggro /* hack */, bonuses);\n        }\n      } else {\n        return false;\n      }\n    }\n\n    return true;\n  }\n";
+ const body=patchInsufficientSpecialEnergy(source).replace("attack(): boolean","attack()").replace(" as Unit /* hack */","").replace(": AttackBonuses","");
+ const Player=new Function("ItemName","return class {"+body+"}")({SLAYER_HELMET_I:"slayer"});
+ for(const [energy,toggled,hasSpec,specOK,normalOK,expected] of [
+  [49,true,true,true,true,[true,1,0,49,false,0]],
+  [0,true,true,true,false,[false,1,0,0,false,0]],
+  [50,true,true,true,true,[true,0,1,0,true,1]],
+  [100,true,true,false,true,[false,0,1,100,true,0]],
+  [100,false,true,true,true,[true,1,0,100,false,0]],
+  [100,true,false,true,true,[true,1,0,100,true,0]],
+ ]){
+  let normals=0,specials=0,regen=0;
+  const player=new Player();player.currentStats={specialAttack:energy};player.useSpecialAttack=toggled;
+  player.regenTimer={specUsed(){regen++;}};player.aggro={};
+  player.equipment={weapon:{hasSpecialAttack:()=>hasSpec,specialAttackDrain:()=>50,
+   specialAttack(){specials++;return specOK;},attack(){normals++;return normalOK;}}};
+  const actual=[player.attack(),normals,specials,player.currentStats.specialAttack,player.useSpecialAttack,regen];
+  assert.deepEqual(actual,expected);
+ }
 });
