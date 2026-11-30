@@ -307,7 +307,45 @@ export function patchOcellusSceneryAge(source){
  "          if (this.slot === leader && visible) pool.loopElapsed += Math.max(0, clockDelta);\n          }");
 }
 
+
+/** Three r163 sorts InstancedMesh transparency using its cached bounding
+ * sphere. Refresh it from occupied slots only; hidden origin matrices
+ * must not pull the sort centre toward the world origin. */
+export function patchOcellusTransparentBounds(source){
+ let next=source;
+ const replace=(a,b)=>{if(next.split(a).length!==2)throw Error("Pinned native transparent bounds anchor changed: "+a);next=next.replace(a,b);};
+ replace("function drawsOf(frame: AnimationFrameMesh)",`const nativeSortMatrix=new THREE.Matrix4();
+const nativeSortSphere=new THREE.Sphere();
+function refreshNativeTransparentBounds(mesh:THREE.InstancedMesh,active:Set<number>){
+  if(!mesh.userData.ocellusNativeTransparentBounds)return;
+  const geometry=mesh.geometry;
+  if(geometry.boundingSphere===null)geometry.computeBoundingSphere();
+  if(!geometry.boundingSphere)return;
+  const bounds=mesh.boundingSphere??=new THREE.Sphere();
+  bounds.makeEmpty();
+  for(const slot of active){
+    mesh.getMatrixAt(slot,nativeSortMatrix);
+    nativeSortSphere.copy(geometry.boundingSphere).applyMatrix4(nativeSortMatrix);
+    bounds.union(nativeSortSphere);
+  }
+}
+function drawsOf(frame: AnimationFrameMesh)`);
+ replace("const [mesh,...textured]=passes.map(pass=>build(pass.indices,pass.withUv,pass.material));",`const [mesh,...textured]=passes.map(pass=>{
+            const instance=build(pass.indices,pass.withUv,pass.material);
+            if(nativeAlphaPass&&pass.material.transparent)instance.userData.ocellusNativeTransparentBounds=true;
+            return instance;
+          });`);
+ replace("for(const mesh of drawsOf(previous))mesh.count=count;",`for(const mesh of drawsOf(previous)){
+          mesh.count=count;
+          refreshNativeTransparentBounds(mesh,previous.active);
+        }`);
+ replace("      mesh.setMatrixAt(this.slot, placed);\n      mesh.instanceMatrix.needsUpdate = true;",`      mesh.setMatrixAt(this.slot, placed);
+      mesh.instanceMatrix.needsUpdate = true;
+      refreshNativeTransparentBounds(mesh,bucket.active);`);
+ return next;
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const file=process.argv[2];if(!file)throw Error("Expected SDK CacheRenderInstancedModel.ts");
- writeFileSync(file,patchOcellusSceneryAge(patchOcellusPoolShaderRoot(patchOcellusInstancedAlphaPasses(patchOcellusColdPoolDraw(patchOcellusWarmPools(patchOcellusInstanceGeometry(patchOcellusSpotLoop(patchOcellusPosedAlpha(patchOcellusSpotAge(patchOcellusInstancedFrames(readFileSync(file,"utf8"))))))))))));
+ writeFileSync(file,patchOcellusTransparentBounds(patchOcellusSceneryAge(patchOcellusPoolShaderRoot(patchOcellusInstancedAlphaPasses(patchOcellusColdPoolDraw(patchOcellusWarmPools(patchOcellusInstanceGeometry(patchOcellusSpotLoop(patchOcellusPosedAlpha(patchOcellusSpotAge(patchOcellusInstancedFrames(readFileSync(file,"utf8")))))))))))));
 }
