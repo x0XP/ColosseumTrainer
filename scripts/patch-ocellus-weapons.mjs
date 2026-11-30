@@ -108,6 +108,25 @@ export function patchScytheStyleBonus(source){
     }`);
 }
 
+
+/** An underfunded special falls through to an ordinary attack on the same
+ * tick. A funded special that fails retains its existing retry semantics. */
+export function patchInsufficientSpecialEnergy(source){
+ const before=`          this.useSpecialAttack = false;
+        } else {
+          const bonuses: AttackBonuses = {};`;
+ const after=`          return this.equipment.weapon.attack(this, this.aggro /* hack */, bonuses);
+        }
+      } else {`;
+ source=replaceOnce(source,before,`          this.useSpecialAttack = false;
+        }
+        {
+          const bonuses: AttackBonuses = {};`);
+ // Existing lexical block and ordinary attack return stay intact.
+ if(!source.includes(after))throw Error("Pinned normal attack return changed");
+ return source;
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const dir=process.argv[2];if(!dir)throw Error("Expected pinned SDK weapon directory");
  for(const weapon of ["TwistedBow","Blowpipe","ScytheOfVitur"]){
@@ -122,4 +141,6 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  }
  const rangedPath=dir+"/../../sdk/weapons/RangedWeapon.ts";
  writeFileSync(rangedPath,patchRangedStyleBonus(readFileSync(rangedPath,"utf8")));
+ const playerPath=dir+"/../../sdk/Player.ts";
+ writeFileSync(playerPath,patchInsufficientSpecialEnergy(readFileSync(playerPath,"utf8")));
 }
