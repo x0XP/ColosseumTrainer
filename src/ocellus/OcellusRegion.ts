@@ -265,7 +265,13 @@ export class OcellusBoss extends Mob {
 
 export class OcellusRift extends Mob {
   private burstAt:number|null=null;
-  markDetonation(tick:number):void {this.burstAt=tick;}
+  markDetonation(tick:number):void {
+    this.burstAt=tick;
+    // The simulator has removed this Rift from combat. Preserve hitsplats
+    // that already landed, but discard later combat callbacks during the
+    // native despawn sequence. Region-owned flight graphics may finish.
+    this.incomingProjectiles=this.incomingProjectiles.filter(p=>p.remainingDelay<=0);
+  }
   /** Killed rifts hide their charge immediately. The burst itself has one
    * full-charge frame, even though the logical rift is no longer alive. */
   chargeAgeAt(tick:number):number|null {
