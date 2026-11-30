@@ -100,6 +100,8 @@ node --test scripts/audit-ocellus-spot-assets.test.mjs
 node scripts/audit-ocellus-spot-assets.mjs public/osrs-assets
 node --test scripts/audit-ocellus-native-actors.test.mjs
 node scripts/audit-ocellus-native-actors.mjs public/osrs-assets
+node --test scripts/extract-ocellus-censer-shadow.test.mjs
+node scripts/extract-ocellus-censer-shadow.mjs public/osrs-assets
 # Verify the direct-region reader before inspecting the original arena.
 node --test scripts/ocellus-native-region.test.mjs
 node scripts/audit-ocellus-map.mjs "${ASSET_ARGS[@]}"
