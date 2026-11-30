@@ -137,3 +137,13 @@ export function nativeEffectInstance(cue:VisualCue|null,playback:ReturnType<type
  if(!cue||!playback||playback.finished)return null;
  return {key:cue.key,elapsed:cue.loops?playback.total:playback.elapsed,loop:cue.loops};
 }
+
+/** Keep the ordinary 2D fallback unchanged during combat. Once the mechanic
+ * clock freezes on victory, retire completed one-shots on the same visual
+ * timeline as the native 3D layer. Mature looping fragments remain visible
+ * during the death sequence; their live-game despawn tick is unverified. */
+export function terminalFloorMarkerVisible(state:Pick<OcellusView,"frame"|"orbs"|"marks"|"impactMark"|"departingOrbs"|"bossHp">,layer:EffectLayer,visualTick:number,progress:number):boolean {
+  if(state.bossHp>0)return true;
+  const cue=effectCue(state,layer);
+  return !!cue&&!nativeEffectPlaybackAt(cue,visualTick,progress).finished;
+}
