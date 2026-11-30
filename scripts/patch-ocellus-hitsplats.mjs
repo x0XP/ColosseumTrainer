@@ -31,7 +31,7 @@ export function patchOcellusHitsplats(source){
           return offset[0] !== projectile.offsetX || offset[1] !== projectile.offsetY;
         });`;
  const replacement=`    const offsets=[[0,10],[0,30],[-18,20],[18,20]];
-    const hits=this.incomingProjectiles.filter(p=>p.remainingDelay<=0).slice(0,4).filter(p=>this.drawHitsplat(p));
+    const hits=this.incomingProjectiles.filter(p=>p.remainingDelay<=0&&this.drawHitsplat(p)).slice(0,4);
     const reserved=new Set<number>();
     const assigned=new Map<Projectile,number>();
     // Preserve surviving hits in their existing locations before placing
