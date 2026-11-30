@@ -198,24 +198,30 @@ export function nativeBackingPoint(edge:SectionPoint,point:SectionPoint,sections
  return {x:point.x+ux*inset,z:point.z+uz*inset};
 }
 
-/** Lossless indexing of already shaded triangles. Match all six float32
- * components bit-for-bit so colour discontinuities and native winding
- * cannot be smoothed away. Do not use on meshes with other attributes. */
-export function indexNativeStone(positions:Float32Array,colours:Float32Array){
- if(positions.length!==colours.length||positions.length%9!==0)throw Error("Invalid stone triangle attributes");
+/** Lossless indexing of already shaded triangles. Match every Float32
+ * attribute bit-for-bit so colour and shelf-edge discontinuities, native
+ * winding and triangle order cannot be changed by the indexer. */
+export function indexNativeStone(positions:Float32Array,colours:Float32Array,lip?:Float32Array){
+ if(positions.length!==colours.length||positions.length%9!==0||(lip&&lip.length!==positions.length))throw Error("Invalid stone triangle attributes");
  const p=new Uint32Array(positions.buffer,positions.byteOffset,positions.length);
  const c=new Uint32Array(colours.buffer,colours.byteOffset,colours.length);
+ const l=lip?new Uint32Array(lip.buffer,lip.byteOffset,lip.length):undefined;
  const seen=new Map<string,number>(),sourceIndices:number[]=[],unique:number[]=[];
  for(let i=0;i<p.length;i+=3){
-  const key=[p[i],p[i+1],p[i+2],c[i],c[i+1],c[i+2]].join(":");
+  const key=[p[i],p[i+1],p[i+2],c[i],c[i+1],c[i+2],...(l?[l[i],l[i+1],l[i+2]]:[])].join(":");
   let index=seen.get(key);
   if(index===undefined){index=unique.length;seen.set(key,index);unique.push(i);}
   sourceIndices.push(index);
  }
  const points=new Float32Array(unique.length*3),rgb=new Float32Array(unique.length*3);
  const pb=new Uint32Array(points.buffer),cb=new Uint32Array(rgb.buffer);
- unique.forEach((i,j)=>{pb.set(p.subarray(i,i+3),j*3);cb.set(c.subarray(i,i+3),j*3);});
+ const lipDistances=lip?new Float32Array(unique.length*3):undefined;
+ const lb=lipDistances?new Uint32Array(lipDistances.buffer):undefined;
+ unique.forEach((i,j)=>{
+  pb.set(p.subarray(i,i+3),j*3);cb.set(c.subarray(i,i+3),j*3);
+  if(l&&lb)lb.set(l.subarray(i,i+3),j*3);
+ });
  // 65535 is the fixed primitive-restart index in WebGL2.
  const indices=unique.length<=65535?new Uint16Array(sourceIndices):new Uint32Array(sourceIndices);
- return {positions:points,colours:rgb,indices};
+ return {positions:points,colours:rgb,lipDistances,indices};
 }
