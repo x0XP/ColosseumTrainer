@@ -141,3 +141,13 @@ export function nativeRockHeightAssignment(groundY:number):string {
  if(!Number.isFinite(groundY))throw Error("Invalid native rock ground height");
  return `nativeRockY=position.y-(${groundY.toFixed(6)});`;
 }
+
+// Keep the visible dying actor grounded, fading its contact shadow only
+// as the existing native death animation approaches removal. This is a
+// presentation envelope, not a measured original client shadow curve.
+export function bossDeathShadow(ageTicks:number,durationCycles:number):number {
+ if(!Number.isFinite(ageTicks)||!Number.isFinite(durationCycles)||durationCycles<=0)return 0;
+ const age=Math.max(0,ageTicks)*30/durationCycles;
+ const t=Math.max(0,Math.min(1,(age-.7)/.3));
+ return 1-t*t*(3-2*t);
+}
