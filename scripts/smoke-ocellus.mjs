@@ -1229,6 +1229,7 @@ try {
   await captureStage("ocellus-after-outer.png",59,"after-outer");
   const desktopFrameSamples=(await call("Runtime.evaluate",{expression:"window.__ocellusFrameSamples??[]",returnByValue:true})).result?.value??[];
   const desktopBenchmark=summarizeFrameBenchmark(desktopFrameSamples);
+  const desktopPeaks=(await call("Runtime.evaluate",{expression:"Object.values(window.__ocellusRenderPeaks??{})",returnByValue:true})).result?.value??[];
   let holeProof;
   for(let i=0;i<20;i++){
     holeProof=(await call("Runtime.evaluate",{expression:`(() => {
@@ -2233,6 +2234,7 @@ try {
   }
   const portraitFrameSamples=(await call("Runtime.evaluate",{expression:"window.__ocellusFrameSamples??[]",returnByValue:true})).result?.value??[];
   const portraitBenchmark=summarizeFrameBenchmark(portraitFrameSamples);
+  const portraitPeaks=(await call("Runtime.evaluate",{expression:"Object.values(window.__ocellusRenderPeaks??{})",returnByValue:true})).result?.value??[];
   for(const [label,groups] of [["desktop",desktopBenchmark],["portrait",portraitBenchmark]]){
     for(const stage of ["inner-void","after-inner","outer-void"]){
       if(!groups.some(g=>g.stage===stage&&g.frames>=2&&g.intervals>=1&&g.observedFps>0))
@@ -2243,6 +2245,13 @@ try {
     desktop:{samples:desktopFrameSamples.length,groups:desktopBenchmark},portrait:{samples:portraitFrameSamples.length,groups:portraitBenchmark}};
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-frame-benchmark.json"),JSON.stringify(frameBenchmark,null,2)+"\n");
   console.log("Measured native frame cadence: "+JSON.stringify(frameBenchmark));
+  for(const [label,peaks] of [["desktop",desktopPeaks],["portrait",portraitPeaks]]){
+    for(const stage of ["inner-void","after-inner","outer-void"]){
+      if(!peaks.some(p=>p.stage===stage&&p.calls>0&&p.rows?.length>0&&p.rows.every(r=>r.entries>0&&r.groupEntries<=r.entries&&r.instancedEntries<=r.entries&&r.doubleSidedTransparent<=r.entries)))
+        throw Error("Missing native render-list attribution: "+label+" "+stage);
+    }
+  }
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-render-list-peaks.json"),JSON.stringify({scope:"Peak actual draw-call frames; rows count renderer-list entries, not individual GL draws",desktop:desktopPeaks,portrait:portraitPeaks},null,2)+"\n");
   const rasterSummary=verifySceneryRaster(orbitRasters,portraitRaster);
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-scenery-pixel-proof.json"),JSON.stringify({views:orbitRasters,portrait:portraitRaster,summary:rasterSummary},null,2)+"\n");
   console.log("Native scenery raster contribution verified: "+JSON.stringify(rasterSummary));
