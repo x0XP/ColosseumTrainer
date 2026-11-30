@@ -83,6 +83,13 @@ test("arena shader composes map, vertex colour, base shadow, reflections and cli
  assert.equal(shader.uniforms.ocellusInnerFragment,lights.innerFragment);
  assert.equal(shader.uniforms.ocellusHoleReflection,lights.holeReflection);
  assert.equal(shader.uniforms.ocellusExplosion,lights.explosion);
+ assert.ok(shader.fragmentShader.indexOf("if(light.z<=0.)return 0.;")<shader.fragmentShader.indexOf("float d=length("));
+ assert.ok(shader.fragmentShader.indexOf("if(ocellusPlayerContact.z>0.)")<shader.fragmentShader.indexOf("vec2 playerOffset="));
+ assert.equal(shader.vertexShader.split("varying vec3 fragmentReceiver;").length,2);
+ assert.equal(shader.fragmentShader.split("varying vec3 fragmentReceiver;").length,2);
+ assert.ok(!shader.vertexShader.includes("ocellusReceiver"));
+ assert.ok(!shader.fragmentShader.includes("ocellusReceiver"));
+ assert.ok(shader.fragmentShader.includes("vec2 rimUV=(fragmentReceiver.xz"));
  assert.ok(shader.fragmentShader.includes("vec3(.037,.008,.063)*fragmentReflection(ocellusExplosion)"));
  assert.ok(shader.fragmentShader.includes("float holeLight=rimField.b*ocellusHoleReflection;"));
  assert.ok(shader.fragmentShader.includes("floodReflection+(1.-floodReflection)*holeLight"));
@@ -111,7 +118,7 @@ test("native stone illumination shares the posed flame anchor without changing t
  assert.ok(a.fragmentShader.includes("mix(.65, flamePosition.y, smoothstep(.45, 1.4, h))"));
  assert.ok(a.fragmentShader.includes("stonePosition.xz - flamePosition.xz"));
  assert.ok(a.fragmentShader.includes("warmth * warmth * ocellusEnvironment.z;"));
- assert.equal(first.customProgramCacheKey(),"ocellus-stone-lighting-v6");
+ assert.equal(first.customProgramCacheKey(),"ocellus-stone-lighting-v7");
  assert.ok(a.fragmentShader.includes("texture2D(stoneShadow, clamp(contactUv, 0., 1.)).a"));
  assert.ok(a.fragmentShader.includes("mix(directionalShade,vec3(48.,45.,41.)/255.,contactCoverage)"));
  assert.ok(a.fragmentShader.includes("pow((shadeSrgb + .055)/1.055,vec3(2.4))"));
