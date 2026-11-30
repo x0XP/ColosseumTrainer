@@ -270,10 +270,35 @@ export function patchOcellusTextureWarmup(source){
     await this.renderer.compileAsync(this.scene, this.camera);`);
 }
 
+
+/** Sample the actual SDK render call before per-frame diagnostics. */
+export function patchOcellusFrameTiming(source){
+ const anchor="      const outcome = this.render();";
+ if(source.split(anchor).length!==2)throw Error("Pinned frame timing anchor changed");
+ return source.replace(anchor,`      const outcome = this.render();
+      if(ocellusViewportDiagnostics()&&outcome.kind==="rendered"){
+        const ended=window.performance.now();
+        const r=Trainer.player?.region as unknown as {getSnapshot?:()=>{frame:{stage:string;tick:number};bossHp:number;playerHp:number;result:unknown}}|undefined;
+        const view=r?.getSnapshot?.();
+        if(view&&view.frame.tick>=8&&view.frame.tick<=59&&!view.result&&view.bossHp>0&&view.playerHp>0){
+          type FrameTiming={at:number;renderMs:number;width:number;height:number;dpr:number;stage:string;tick:number;live:boolean;calls:number;triangles:number};
+          const w=window as Window&{__ocellusFrameSamples?:FrameTiming[]};
+          const samples=w.__ocellusFrameSamples??=[];
+          const info=this.renderer.info.render;
+          if(samples.length<4096)samples.push({at:now,renderMs:ended-now,width:this.renderer.domElement.width,height:this.renderer.domElement.height,
+            dpr:window.devicePixelRatio,stage:view.frame.stage,tick:view.frame.tick,live:true,calls:info.calls,triangles:info.triangles});
+        }
+      }`);
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const path=process.argv[2];
  if(!path)throw Error("Expected pinned SDK Viewport3d.ts");
- writeFileSync(path,patchOcellusTextureWarmup(patchOcellusViewportInput(patchOcellusViewportGestures(patchOcellusViewport(readFileSync(path,"utf8"))))));
+ let patched=patchOcellusViewport(readFileSync(path,"utf8"));
+ patched=patchOcellusViewportGestures(patched);
+ patched=patchOcellusViewportInput(patched);
+ patched=patchOcellusTextureWarmup(patched);
+ writeFileSync(path,patchOcellusFrameTiming(patched));
  const controls=process.argv[3];
  if(controls){
    const source=readFileSync(controls,"utf8");
