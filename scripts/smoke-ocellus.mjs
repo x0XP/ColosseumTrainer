@@ -2051,7 +2051,18 @@ try {
     fs.writeFileSync(path.join("artifacts","ocellus-scenery",filename),Buffer.from(shot.data,"base64"));
     const raster=await readSceneryRaster();
     orbitRasters.push(raster);
-    orbitProof.push({filename,camera,raster});
+    const cut=(await call("Runtime.evaluate",{expression:`(() => {
+      const r=window.__ocellusSmokeRegion,p=r?.player?.getPerceivedLocation(0);
+      const arena=r?.entities.find(e=>e.cachedModel?.root?.name==="ocellus-arena")?.cachedModel;
+      const mesh=arena?.root.getObjectByName("ocellus-native-backdrop");
+      return {actual:arena?.backdropCut?.value.toArray(),expected:p?[p.x+.5,p.y-.5]:null,
+        shader:mesh?.material.customProgramCacheKey()};
+    })()`,returnByValue:true})).result?.value;
+    if(cut?.actual?.length!==2||cut.expected?.length!==2||
+       cut.shader!=="ocellus-native-backdrop-player-cut-v1"||
+       cut.actual.some((value,i)=>!Number.isFinite(value)||Math.abs(value-cut.expected[i])>1e-5))
+      throw Error("Native wall cutaway lost interpolated player anchor: "+JSON.stringify(cut));
+    orbitProof.push({filename,camera,raster,cut});
   }
   const orbitRestored=await orbitBy(Math.PI/2);
   if(angularDistance(orbitRestored.yaw,orbitStart)>.08)throw Error("Native scenery orbit did not return to initial yaw");
