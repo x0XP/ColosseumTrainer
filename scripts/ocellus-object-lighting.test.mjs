@@ -52,9 +52,9 @@ test("rim reflection uses one static raster and independent upload buffers",()=>
   .replace("let rimReflectionData:ReturnType<typeof rimReflectionPixels>|undefined;","let rimReflectionData;")
   .replace("():THREE.DataTexture","()");
  let rasters=0;class Texture{constructor(p,w,h){this.data=p;this.width=w;this.height=h;}}
- const make=new Function("THREE","rimReflectionPixels","BOARD_WIDTH","BOARD_HEIGHT","REFLECTION_PADDING","voidRimSegments","floorMask",body+"\nreturn makeRimReflectionTexture;")(
+ const make=new Function("THREE","rimReflectionPixels","BOARD_WIDTH","BOARD_HEIGHT","REFLECTION_PADDING","voidRimSegments","floorMask","HOLE_TILES",body+"\nreturn makeRimReflectionTexture;")(
   {DataTexture:Texture,RGBAFormat:1,LinearFilter:2},
-  ()=>{rasters++;return{pixels:new Uint8Array([1,2,3,255]),width:1,height:1};},14,13,2,x=>x,x=>x);
+  ()=>{rasters++;return{pixels:new Uint8Array([1,2,3,255]),width:1,height:1};},14,13,2,x=>x,x=>x,[{x:1,y:5}]);
  const first=make(),second=make();first.data[0]=99;
  assert.equal(rasters,1);assert.notEqual(first,second);assert.notEqual(first.data,second.data);
  assert.equal(second.data[0],1);assert.equal(second.needsUpdate,true);
@@ -73,7 +73,7 @@ test("arena shader composes map, vertex colour, base shadow, reflections and cli
  // The installed Three.js MeshBasic shader is the actual production anchor.
  const ShaderLib=threeShaderLib;
  const shader={vertexShader:ShaderLib.basic.vertexShader,fragmentShader:ShaderLib.basic.fragmentShader,uniforms:{}};
- const lights={rimField:{value:1},environment:{value:2},innerFragment:{value:3},outerFragment:{value:4},playerContact:{value:5}};
+ const lights={rimField:{value:1},environment:{value:2},innerFragment:{value:3},outerFragment:{value:4},playerContact:{value:5},holeReflection:{value:.36}};
  shader.fragmentShader=shader.fragmentShader.replace("#include <color_fragment>","#include <color_fragment>\n// native shadow and lip");
  api.addEnvironmentLighting(shader,lights);api.nativeRockDepth(shader);
  let previous=-1;
@@ -81,6 +81,9 @@ test("arena shader composes map, vertex colour, base shadow, reflections and cli
   const at=shader.fragmentShader.indexOf(token);assert.ok(at>previous,token);previous=at;
  }
  assert.equal(shader.uniforms.ocellusInnerFragment,lights.innerFragment);
+ assert.equal(shader.uniforms.ocellusHoleReflection,lights.holeReflection);
+ assert.ok(shader.fragmentShader.includes("float holeLight=rimField.b*ocellusHoleReflection;"));
+ assert.ok(shader.fragmentShader.includes("floodReflection+(1.-floodReflection)*holeLight"));
  const flood={vertexShader:ShaderLib.basic.vertexShader,fragmentShader:ShaderLib.basic.fragmentShader,uniforms:{}};
  api.addFragmentLighting(flood,lights,.65);
  assert.ok(flood.fragmentShader.indexOf("vec2 playerOffset=")>flood.fragmentShader.indexOf("#include <color_fragment>"));
@@ -106,7 +109,7 @@ test("native stone illumination shares the posed flame anchor without changing t
  assert.ok(a.fragmentShader.includes("mix(.65, flamePosition.y, smoothstep(.45, 1.4, h))"));
  assert.ok(a.fragmentShader.includes("stonePosition.xz - flamePosition.xz"));
  assert.ok(a.fragmentShader.includes("warmth * warmth * ocellusEnvironment.z;"));
- assert.equal(first.customProgramCacheKey(),"ocellus-stone-lighting-v4");
+ assert.equal(first.customProgramCacheKey(),"ocellus-stone-lighting-v5");
  assert.ok(a.fragmentShader.includes("texture2D(stoneShadow, clamp(contactUv, 0., 1.)).a"));
  assert.ok(a.fragmentShader.includes("mix(directionalShade,vec3(48.,45.,41.)/255.,contactCoverage)"));
  assert.ok(a.fragmentShader.includes("pow((shadeSrgb + .055)/1.055,vec3(2.4))"));
