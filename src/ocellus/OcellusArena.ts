@@ -17,7 +17,7 @@ import type { EffectLayer } from "./OcellusVisualCues";
 import { cliffBoundarySegments, insetCliffBoundary, voidSurfaceTriangles, voidRimVertices, nativeVoidUv, stoneSurfaceTriangles, voidRimSegments } from "./OcellusArenaTopology";
 import { loadBackdrop, loadArenaJson, loadArenaImage } from "./OcellusArenaAssets";
 import {NATIVE_FOUNDATION_TOP_Y,NATIVE_FOUNDATION_MIN_Y,NATIVE_SCENERY_MAX_Y,ARENA_ABYSS_RGB,cliffBackingDepthProfile,cliffVisibility,nativeCliffSampler,nativeCliffSection,nativeBackingPoint,NATIVE_CLIFF_FADE_END,CLIFF_BOTTOM_Y,indexNativeStone} from "./OcellusNativeMesh";
-import { fixtureHeight, fixtureRotation, OCELLUS_CENSER_FIXTURES, nativeSceneryAge } from "./OcellusNativeScenery";
+import { fixtureHeight, fixtureRotation, OCELLUS_CENSER_FIXTURES, nativeSceneryAge, censerGlowAnchor } from "./OcellusNativeScenery";
 import { VOID_RIM_COLOR, VOID_RIM_DEPTH } from "./OcellusStone";
 import type { NativeFixture } from "./OcellusNativeScenery";
 
@@ -456,10 +456,13 @@ class ArenaModel implements Model {
     });
     this.inner = makeVoidLayer(floorMask(true), this.texture,this.lights);
     this.outer = makeVoidLayer(floorMask(false), this.texture,this.lights);
+    this.bossShadow.name="ocellus-boss-contact-shadow";
     this.bossShadow.rotation.x=-Math.PI/2;
     this.bossShadow.scale.set(1.18,.83,1);
     this.bossShadow.position.set(BOSS_ANCHOR.x+1.5,NATIVE_FLOOR_Y+.002,BOSS_ANCHOR.y-1.5);
-    this.flameGlow.position.set(flameX,GROUND_OVERLAY_Y+2.45,flameZ);
+    const glowAnchor=censerGlowAnchor(OCELLUS_CENSER_FIXTURES[1]);
+    this.flameGlow.name="ocellus-native-censer-glow";
+    this.flameGlow.position.set(glowAnchor.x,GROUND_OVERLAY_Y+glowAnchor.y,glowAnchor.z);
     this.root.add(this.bossShadow,this.flameGlow);
     this.root.name="ocellus-arena";
     this.inner.name="ocellus-inner-void";
