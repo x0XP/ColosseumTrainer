@@ -75,6 +75,14 @@ export function presentationAt(frame: PhaseFrame, seed: number): OcellusPresenta
 export const OCELLUS_DEATH_CYCLES = 440;
 export const OCELLUS_DEATH_TICKS = Math.ceil(OCELLUS_DEATH_CYCLES / 30);
 export const OCELLUS_VICTORY_COUNTDOWN = OCELLUS_DEATH_TICKS + 1;
+/** Continue native visual playback through the death sequence while the
+ * mechanic frame and attempt statistics stay frozen. The killing tick's
+ * postTick consumes the extra countdown slot without advancing the age. */
+export function visualTickAt(frameTick:number,victoryTicksLeft:number|null,won:boolean):number {
+  if(won)return frameTick+OCELLUS_DEATH_TICKS;
+  if(victoryTicksLeft===null)return frameTick;
+  return frameTick+Math.max(0,Math.min(OCELLUS_DEATH_TICKS,OCELLUS_DEATH_TICKS-victoryTicksLeft));
+}
 export const OCELLUS_DEATH_EFFECTS = [4274, 4275, 4276] as const;
 export const RIFT_BURST_EFFECT = 4306;
 export const RIFT_CHARGE_TICKS = 30;
