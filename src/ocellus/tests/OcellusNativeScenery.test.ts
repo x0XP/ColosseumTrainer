@@ -36,3 +36,15 @@ test("native animated fixtures and holes use a continuous clamped scene age",()=
  expect(nativeSceneryAge(NaN,0)).toBe(0);
  expect(nativeSceneryAge(-3,0)).toBe(0);
 });
+
+import {censerGlowAnchor} from "../OcellusNativeScenery";
+test("censer glow centres on the recovered upper flame in the map orientation",()=>{
+ const a=censerGlowAnchor(OCELLUS_CENSER_FIXTURES[1]);
+ expect(a.x).toBeCloseTo(8.5078125);
+ expect(a.y).toBeCloseTo(2.703125);
+ expect(a.z).toBeCloseTo(7.5);
+ const rotated=censerGlowAnchor({...OCELLUS_CENSER_FIXTURES[1],orientation:3});
+ expect(rotated.x).toBeCloseTo(8.4921875);
+ expect(rotated.y).toBeCloseTo(a.y);
+ expect(rotated.z).toBeCloseTo(a.z);
+});
