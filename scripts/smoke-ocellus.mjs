@@ -1059,6 +1059,31 @@ try {
     })()`,returnByValue:true
   });
   if(!routeArmed.result?.value?.armed)throw Error("Outer-void pathing setup failed: "+JSON.stringify(routeArmed.result?.value));
+  // Read actual draw calls, not inferred visibility from the phase name.
+  // Capture after the renderer presents each native model so a clock
+  // callback that is never consumed cannot pass the regression.
+  const holeArmed=await call("Runtime.evaluate",{expression:`(() => {
+    const r=window.__ocellusSmokeRegion;
+    const holes=r.entities.filter(e=>e.cachedModel?.reference?.modelId===62508);
+    if(holes.length!==3)return {error:"Missing permanent native hole actors",count:holes.length};
+    const samples=[],models=holes.map(e=>e.cachedModel);
+    window.__ocellusHoleProof={samples,models};
+    for(const entity of holes){
+      const model=entity.cachedModel,draw=model.draw;
+      if(typeof model.options?.ocellusSceneryAge!=="function")return {error:"Missing logical scenery age"};
+      model.draw=function(scene,delta,progress,location,rotation,pitch,visible,offsets,...rest){
+        draw.call(this,scene,delta,progress,location,rotation,pitch,visible,offsets,...rest);
+        const tick=r.getVisualTick(),stage=r.getSnapshot().frame.stage;
+        const tile={x:entity.location.x,y:entity.location.y};
+        const expected=(tick+Math.max(0,Math.min(1,progress)))*.6;
+        const prior=samples.find(s=>s.tick===tick&&s.tile.x===tile.x&&s.tile.y===tile.y&&s.visible===visible);
+        if(!prior&&samples.length<400)samples.push({tick,stage,progress,tile,visible,
+          age:this.pool?.loopElapsed,expected,frame:this.currentFrame,frameCount:this.pool?.frames?.length,slot:this.slot});
+      };
+    }
+    return {armed:true};
+  })()`,returnByValue:true});
+  if(!holeArmed.result?.value?.armed)throw Error("Native hole timing instrumentation unavailable: "+JSON.stringify(holeArmed.result?.value));
   await captureStage("ocellus-outer-void.png",51,"outer-void");
   const fragmentAtStart=await call("Runtime.evaluate",{expression:`(() => {
     const region=window.__ocellusSmokeRegion;
@@ -1099,6 +1124,26 @@ try {
     throw Error("Outer-void SDK route crossed the blocked boss or failed to reach the other side: "+JSON.stringify(route));
   console.log("Outer-void boss footprint route verified: "+JSON.stringify(route));
   await captureStage("ocellus-after-outer.png",59,"after-outer");
+  let holeProof;
+  for(let i=0;i<20;i++){
+    holeProof=(await call("Runtime.evaluate",{expression:`(() => {
+      const proof=window.__ocellusHoleProof,r=window.__ocellusSmokeRegion;
+      return {samples:proof?.samples??[],sameActors:proof?.models.every(m=>r.entities.some(e=>e.cachedModel===m))};
+    })()`,returnByValue:true})).result?.value;
+    if(holeProof?.samples.filter(s=>s.stage==="after-outer"&&s.visible).length>=3)break;
+    await sleep(50);
+  }
+  const hidden=holeProof?.samples?.filter(s=>s.stage==="outer-void")??[];
+  const revealed=holeProof?.samples?.filter(s=>s.stage==="after-outer")??[];
+  const tileKey=s=>s.tile.x+":"+s.tile.y;
+  if(!holeProof?.sameActors||new Set(hidden.map(tileKey)).size!==3||new Set(revealed.map(tileKey)).size!==3||
+     new Set(hidden.map(s=>s.tick)).size<2||
+     hidden.some(s=>s.visible||s.frame!==-1)||
+     revealed.some(s=>!s.visible||!Number.isInteger(s.frame)||s.frame<0||s.frame>=s.frameCount)||
+     [...hidden,...revealed].some(s=>!Number.isFinite(s.age)||Math.abs(s.age-s.expected)>1e-6))
+    throw Error("Native permanent void animation failed hidden/revealed clock proof: "+JSON.stringify(holeProof));
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-hole-clock-proof.json"),JSON.stringify(holeProof,null,2)+"\n");
+  console.log("Native persistent void holes verified through hidden and revealed frames: "+JSON.stringify({hidden:hidden.length,revealed:revealed.length}));
   const fragmentAtEnd=await call("Runtime.evaluate",{expression:`(() => {
     const region=window.__ocellusSmokeRegion;
     const entity=region.entities.find(e=>e.layer==="outer-orb");
