@@ -289,7 +289,25 @@ export function patchOcellusPoolShaderRoot(source){
     const pool = await this.ensurePool();`);
 }
 
+
+/** Persistent floor-hole model loops have an explicit encounter clock.
+ * Occlusion does not pause the native animation or alter combat timing. */
+export function patchOcellusSceneryAge(source){
+ const option="  ocellusLoop?: boolean;";
+ const anchor='        } else if (!oneShot) {\n          let leader = pool.capacity;';
+ if(source.split(option).length!==2||source.split(anchor).length!==2)throw Error("Pinned SDK scenery age anchor changed");
+ return source.replace(option,option+"\n  ocellusSceneryAge?: (progress:number) => number;")
+ .replace(anchor,`        } else if (!oneShot) {
+          const explicitAge=this.options.ocellusSceneryAge?.(_tickPercent);
+          if(typeof explicitAge==="number"&&Number.isFinite(explicitAge)){
+            pool.loopElapsed=Math.max(0,explicitAge);
+          } else {
+          let leader = pool.capacity;`)
+ .replace("          if (this.slot === leader && visible) pool.loopElapsed += Math.max(0, clockDelta);",
+ "          if (this.slot === leader && visible) pool.loopElapsed += Math.max(0, clockDelta);\n          }");
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const file=process.argv[2];if(!file)throw Error("Expected SDK CacheRenderInstancedModel.ts");
- writeFileSync(file,patchOcellusPoolShaderRoot(patchOcellusInstancedAlphaPasses(patchOcellusColdPoolDraw(patchOcellusWarmPools(patchOcellusInstanceGeometry(patchOcellusSpotLoop(patchOcellusPosedAlpha(patchOcellusSpotAge(patchOcellusInstancedFrames(readFileSync(file,"utf8")))))))))));
+ writeFileSync(file,patchOcellusSceneryAge(patchOcellusPoolShaderRoot(patchOcellusInstancedAlphaPasses(patchOcellusColdPoolDraw(patchOcellusWarmPools(patchOcellusInstanceGeometry(patchOcellusSpotLoop(patchOcellusPosedAlpha(patchOcellusSpotAge(patchOcellusInstancedFrames(readFileSync(file,"utf8"))))))))))));
 }
