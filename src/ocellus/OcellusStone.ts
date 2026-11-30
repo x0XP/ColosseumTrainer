@@ -122,7 +122,7 @@ export function drawOcellusFloorLayers(ctx:OffscreenCanvasRenderingContext2D,at:
  drawOcellusFloorMarkers(ctx,at,scale,layers);
 }
 /** Draw transient symbols after the shared continuous border. */
-export function drawOcellusFloorMarkers(ctx:OffscreenCanvasRenderingContext2D,at:Tile,scale:number,layers:FloorLayers):void {
+export function drawOcellusFloorMarkers(ctx:OffscreenCanvasRenderingContext2D,at:Tile,scale:number,layers:FloorLayers,impact:number|null=null):void {
  if(!layers.hole&&!layers.mark&&!layers.orb)return;
  const x=(at.x+.5)*scale,y=(at.y+.5)*scale;
  ctx.save();
@@ -132,7 +132,18 @@ export function drawOcellusFloorMarkers(ctx:OffscreenCanvasRenderingContext2D,at
    if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=Math.max(1,scale*.055);ctx.stroke();}
  };
  if(layers.hole)circle(.38,"#090510","#64347b");
- if(layers.mark)circle(.43,"#170921dc","#ac45df");
+ if(layers.mark){
+   if(impact===null||!Number.isFinite(impact))circle(.43,"#170921dc","#ac45df");
+   else{
+     const t=Math.max(0,Math.min(1,impact)),remaining=(1-t)*(1-t);
+     // Symbolic impact, not another damage footprint. Keep it inside
+     // the original marked tile and let the native clock retire it.
+     const alpha=Math.round(255*remaining).toString(16).padStart(2,"0");
+     circle(.43,"#64347b"+alpha);
+     ctx.beginPath();ctx.arc(x,y,(.18+.29*t)*scale,0,Math.PI*2);
+     ctx.strokeStyle="#d9a1ff"+alpha;ctx.lineWidth=Math.max(1,scale*.075);ctx.stroke();
+   }
+ }
  if(layers.orb){
    ctx.beginPath();
    for(let i=0;i<6;i++){
