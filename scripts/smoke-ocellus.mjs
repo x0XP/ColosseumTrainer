@@ -1181,7 +1181,7 @@ try {
     glow.position?.length!==3||glow.expected?.length!==3||glow.position.some((v,i)=>Math.abs(v-glow.expected[i])>1e-6))
     throw Error("Native censer glow failed recovered flame placement: "+JSON.stringify(glow));
   if(glow.lightingPosition?.length!==3||glow.lightingPosition.some((v,i)=>!Number.isFinite(v)||Math.abs(v-glow.position[i]-(i===1?.49:0))>1e-6)||
-     glow.litSurfaces?.length!==2||glow.litSurfaces.some(key=>key!=="ocellus-stone-lighting-v6"))
+     glow.litSurfaces?.length!==2||glow.litSurfaces.some(key=>key!=="ocellus-stone-lighting-v7"))
     throw Error("Native censer stone illumination does not follow posed flame: "+JSON.stringify(glow));
   const shadows=glow.shadowChannels;
   if(!shadows?.raw||shadows.width!==864||shadows.height!==816||shadows.length!==864*816*4||
