@@ -410,7 +410,7 @@ class ArenaModel implements Model {
     new THREE.MeshBasicMaterial({ map:this.contactMap, color:0x160f20, transparent:true, opacity:.46, depthWrite:false }));
   private destroyed = false;
 
-  constructor(private readonly read: () => OcellusView,private readonly playerPosition:()=>Tile|undefined) {
+  constructor(private readonly read: () => OcellusView,private readonly playerPosition:()=>Tile|undefined,private readonly readTick:()=>number) {
     // The ground uses the native texture 215 star positions with the
     // measured flood palette; model textures 215 remain unmodified.
     // A loader promise prevents silently displaying a placeholder.
@@ -530,19 +530,20 @@ class ArenaModel implements Model {
     this.bossShadow.position.y=state.frame.stage==="inner-void"?EDGE+.0005:NATIVE_FLOOR_Y+.002;
     this.bossShadow.material.opacity=.46-.29*lift;
     this.bossShadow.scale.set(1.18+.28*lift,.83+.22*lift,1);
-    const light=environmentLightAt(state.frame.stage,state.frame.tick,progress);
+    const visualTick=this.readTick();
+    const light=environmentLightAt(state.frame.stage,visualTick,progress);
     this.lights.environment.value.set(light.inner,light.outer,light.flame);
     this.lights.playerContact.value.set(...playerContactPosition(this.playerPosition(),state.playerHp));
     const updateFragment=(layer:EffectLayer,target:THREE.Vector4)=>{
       const cue=effectCue(state,layer)??orbDepartureCue(state,layer);
-      const playback=cue?nativeEffectPlaybackAt(cue,state.frame.tick,progress):null;
+      const playback=cue?nativeEffectPlaybackAt(cue,visualTick,progress):null;
       if(!cue||!playback||playback.finished){target.set(0,0,0,1);return;}
       const [intensity,radius]=fragmentLight(cue.spotAnim,playback.elapsed,cue.durationCycles);
       target.set(cue.tile.x+.5,cue.tile.y-.5,intensity,radius);
     };
     updateFragment("inner-orb",this.lights.innerFragment.value);
     updateFragment("outer-orb",this.lights.outerFragment.value);
-    this.flameGlow.scale.setScalar(flameGlowScale(state.frame.tick,progress));
+    this.flameGlow.scale.setScalar(flameGlowScale(visualTick,progress));
     this.flameGlow.material.opacity=.18*light.flame;
     const innerRim=this.inner.children[1] as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
     const outerRim=this.outer.children[1] as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
@@ -582,14 +583,15 @@ class ArenaModel implements Model {
 }
 
 export class OcellusArena extends Entity {
-  constructor(region: Region, private readonly read: () => OcellusView,private readonly playerPosition:()=>Tile|undefined=()=>undefined) {
+  constructor(region: Region, private readonly read: () => OcellusView,private readonly playerPosition:()=>Tile|undefined=()=>undefined,
+    private readonly readTick:()=>number=()=>read().frame.tick) {
     super(region, { x: 0, y: 0 });
   }
   override get collisionType(): CollisionType { return CollisionType.NONE; }
   override get lineOfSight(): LineOfSightMask { return LineOfSightMask.NONE; }
   override get drawOutline(): boolean { return false; }
   override draw(): void { /* Three.js scenery only: prevent a blue 2D entity tile. */ }
-  override create3dModel(): Model { return new ArenaModel(this.read,this.playerPosition); }
+  override create3dModel(): Model { return new ArenaModel(this.read,this.playerPosition,this.readTick); }
 }
 
 /** Original static-map scenery at the censer tile. No mechanics/collision. */
