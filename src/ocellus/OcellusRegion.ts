@@ -510,7 +510,7 @@ export class OcellusRegion extends Region {
     this.addEntity(new OcellusSpotEffect(this, "outer-orb", () => this.getSnapshot(),this.getVisualTick));
     this.addEntity(new OcellusSpotEffect(this, "explosion", () => this.getSnapshot(),this.getVisualTick));
     // The recovered native map places both fixtures at the censer tile.
-    for (const fixture of OCELLUS_CENSER_FIXTURES) this.addEntity(new OcellusNativeFixture(this, fixture));
+    for (const fixture of OCELLUS_CENSER_FIXTURES) this.addEntity(new OcellusNativeFixture(this, fixture,this.getSceneryTick));
     for (const at of HOLE_TILES) this.addEntity(new OcellusFloorHole(this, at, () => this.getSnapshot().frame.stage,this.getSceneryTick));
     const boss = new OcellusBoss(this, BOSS_ANCHOR, { aggro: player });
     // Unit's constructor resets currentStats.hitpoint to the max after
