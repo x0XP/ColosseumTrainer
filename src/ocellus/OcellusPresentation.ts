@@ -83,6 +83,12 @@ export function visualTickAt(frameTick:number,victoryTicksLeft:number|null,won:b
   if(victoryTicksLeft===null)return frameTick;
   return frameTick+Math.max(0,Math.min(OCELLUS_DEATH_TICKS,OCELLUS_DEATH_TICKS-victoryTicksLeft));
 }
+/** Persistent map objects exist throughout the ready countdown and death.
+ * World ticks continue across those periods; the mechanic clock does not. */
+export function sceneryTickAt(worldTick:number,attemptStartTick:number):number {
+  if(!Number.isFinite(worldTick)||!Number.isFinite(attemptStartTick))return 0;
+  return Math.max(0,worldTick-attemptStartTick);
+}
 export const OCELLUS_DEATH_EFFECTS = [4274, 4275, 4276] as const;
 export const RIFT_BURST_EFFECT = 4306;
 export const RIFT_CHARGE_TICKS = 30;
