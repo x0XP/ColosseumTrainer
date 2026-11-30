@@ -141,6 +141,7 @@ export class OcellusSpotEffect extends Entity {
     region: Region,
     private readonly layer: EffectLayer,
     private readonly readState: () => OcellusView,
+    private readonly readTick:()=>number=()=>readState().frame.tick,
   ) {
     super(region, { x: 0, y: 0 });
   }
@@ -158,6 +159,6 @@ export class OcellusSpotEffect extends Entity {
   }
   override draw(): void { /* 2D mode has tile indicators; no blue entity squares. */ }
   protected override create3dModel(): Model {
-    return new CachedEffectModel(this,()=>this.cue(),()=>this.readState().frame.tick,EFFECT_LOOKS[this.layer]);
+    return new CachedEffectModel(this,()=>this.cue(),this.readTick,EFFECT_LOOKS[this.layer]);
   }
 }
