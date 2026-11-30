@@ -3,6 +3,19 @@
  * animated alpha faces. Preserve the original ordered index runs. */
 import {readFileSync,writeFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
+/** Only for untextured actors with a conservative, fixed alpha partition.
+ * Preserve each queue's exact index stream. Never repartition the Rift's
+ * original index buffer because its posed alpha can change every frame. */
+export function stableActorQueues(indices,possibleAlpha){
+ if(!indices.length||indices.length%3!==0||indices.some(i=>!Number.isInteger(i)||i<0||i>=possibleAlpha.length))return null;
+ const opaque=[],alpha=[];
+ for(let i=0;i<indices.length;i+=3){
+  const triangle=indices.slice(i,i+3);
+  (triangle.some(v=>possibleAlpha[v])?alpha:opaque).push(...triangle);
+ }
+ return opaque.length&&alpha.length?{indices:[...opaque,...alpha],opaqueCount:opaque.length,alphaCount:alpha.length}:null;
+}
+
 export function patchOcellusBossAlpha(source){
  let next=source;
  const replace=(a,b)=>{if(next.split(a).length!==2)throw Error("Pinned SDK boss alpha anchor changed: "+a);next=next.replace(a,b);};
@@ -51,6 +64,15 @@ export function patchOcellusBossAlpha(source){
           const run=geometry.groups[geometry.groups.length-1];
           if(run?.materialIndex===materialIndex)run.count+=3;
           else geometry.addGroup(start,3,materialIndex);
+        }
+        if((splitBossAlpha||splitPlayerAlpha)&&geometry.groups.length>2){
+          const queues=(${stableActorQueues.toString().replace("function stableActorQueues(indices,possibleAlpha)","function stableActorQueues(indices:readonly number[],possibleAlpha:readonly boolean[])").replace("const opaque=[],alpha=[];","const opaque:number[]=[],alpha:number[]=[];")})(indices,possibleAlpha);
+          if(queues){
+            geometry.setIndex(queues.indices);
+            geometry.clearGroups();
+            geometry.addGroup(0,queues.opaqueCount,0);
+            geometry.addGroup(queues.opaqueCount,queues.alphaCount,alphaMaterial);
+          }
         }
       }
       const mesh = new THREE.Mesh(geometry, materials.length > 1 ? materials : materials[0]);`);
