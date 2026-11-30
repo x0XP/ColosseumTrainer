@@ -54,3 +54,16 @@ export function censerGlowAnchor(fixture:NativeFixture,centre:CenserPoint=NATIVE
   y:fixtureHeight(fixture)+y,
   z:fixture.tile.y-.5-x*Math.sin(rotation)+z*Math.cos(rotation)};
 }
+
+/** Project the original stand's local triangle stream into the same
+ * world-relative coordinates as the recovered native curb. */
+export function censerStandShadowPositions(positions:readonly number[]):number[]{
+ if(positions.length%9!==0||!positions.every(Number.isFinite))throw Error("Invalid censer shadow triangles");
+ const fixture=OCELLUS_CENSER_FIXTURES[0],rotation=fixtureRotation(fixture)+Math.PI/2;
+ const c=Math.cos(rotation),s=Math.sin(rotation),height=fixtureHeight(fixture),result:number[]=[];
+ for(let i=0;i<positions.length;i+=3){
+  const x=positions[i],y=positions[i+1],z=positions[i+2];
+  result.push(fixture.tile.x+.5+x*c+z*s,height+y,fixture.tile.y-.5-x*s+z*c);
+ }
+ return result;
+}
