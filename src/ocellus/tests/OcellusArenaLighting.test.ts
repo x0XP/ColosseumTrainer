@@ -132,3 +132,19 @@ test("native wall cutaway uses the interpolated SDK model centre with safe fallb
  expect(backdropCutOrigin({x:NaN,y:1})).toEqual([6.5,5.5]);
  expect(backdropCutOrigin({x:1,y:Infinity})).toEqual([6.5,5.5]);
 });
+
+import {holeReflection,holeReflectionStrength} from "../OcellusArenaLighting";
+test("native permanent hole reflection follows the cache rim and never fills its dark centre",()=>{
+ const hole={x:1.5,z:4.5},r=57/128;
+ expect(holeReflection(hole.x,hole.z,[hole])).toBe(0);
+ expect(holeReflection(hole.x+r,hole.z,[hole])).toBeCloseTo(1);
+ expect(holeReflection(hole.x+r+.175,hole.z,[hole])).toBeCloseTo(.5);
+ expect(holeReflection(hole.x+r+.35,hole.z,[hole])).toBeCloseTo(0);
+ expect(holeReflection(hole.x+r,hole.z,[])).toBe(0);
+ expect(holeReflection(hole.x+r,hole.z,[hole,hole])).toBeCloseTo(1);
+ const raster=rimReflectionPixels(3,6,1,12,[],[],[hole]);
+ expect(raster.pixels.some((v,i)=>i%4===2&&v>0)).toBe(true);
+ expect(raster.pixels.every((v,i)=>i%4===0||i%4===1?v===0:i%4===3?v===255:true)).toBe(true);
+ for(const stage of ["lead-in","inner-void","after-inner","after-outer"])expect(holeReflectionStrength(stage)).toBe(.36);
+ expect(holeReflectionStrength("outer-void")).toBe(0);
+});
