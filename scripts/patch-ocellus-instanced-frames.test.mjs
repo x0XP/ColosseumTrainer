@@ -360,3 +360,34 @@ test("persistent scenery age advances while hidden; legacy shared loop is unchan
  run.call(legacy,pool,false,.02,0);assert.ok(Math.abs(pool.loopElapsed-24.47)<1e-10);
  assert.throws(()=>patchOcellusSceneryAge(""),/anchor changed/);
 });
+
+import {patchOcellusTransparentBounds} from "./patch-ocellus-instanced-frames.mjs";
+import * as ThreeBoundsTest from "three";
+test("native transparent sort bounds follow occupied slots, exclude hidden matrices and shrink on removal",()=>{
+ const fixture=`function drawsOf(frame: AnimationFrameMesh)
+ const [mesh,...textured]=passes.map(pass=>build(pass.indices,pass.withUv,pass.material));
+ for(const mesh of drawsOf(previous))mesh.count=count;
+      mesh.setMatrixAt(this.slot, placed);
+      mesh.instanceMatrix.needsUpdate = true;`;
+ const patched=patchOcellusTransparentBounds(fixture);
+ const helper=patched.slice(0,patched.indexOf("function drawsOf")).replace("mesh:THREE.InstancedMesh,active:Set<number>","mesh,active");
+ const refresh=new Function("THREE",helper+"\nreturn refreshNativeTransparentBounds;")(ThreeBoundsTest);
+ const geo=new ThreeBoundsTest.SphereGeometry(1,8,8);
+ const material=new ThreeBoundsTest.MeshBasicMaterial({transparent:true});
+ const mesh=new ThreeBoundsTest.InstancedMesh(geo,material,4);
+ mesh.userData.ocellusNativeTransparentBounds=true;
+ mesh.setMatrixAt(0,new ThreeBoundsTest.Matrix4().makeScale(0,0,0));
+ mesh.setMatrixAt(1,new ThreeBoundsTest.Matrix4().makeTranslation(10,0,0));
+ mesh.setMatrixAt(3,new ThreeBoundsTest.Matrix4().makeTranslation(30,0,0));
+ const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6, a+" != "+b);
+ refresh(mesh,new Set([1]));close(mesh.boundingSphere.center.x,10);close(mesh.boundingSphere.radius,1);
+ refresh(mesh,new Set([1,3]));close(mesh.boundingSphere.center.x,20);close(mesh.boundingSphere.radius,11);
+ refresh(mesh,new Set([3]));close(mesh.boundingSphere.center.x,30);close(mesh.boundingSphere.radius,1);
+ mesh.setMatrixAt(3,new ThreeBoundsTest.Matrix4().makeTranslation(-5,0,0));refresh(mesh,new Set([3]));close(mesh.boundingSphere.center.x,-5);
+ refresh(mesh,new Set());assert.ok(mesh.boundingSphere.isEmpty());
+ mesh.userData.ocellusNativeTransparentBounds=false;refresh(mesh,new Set([1]));assert.ok(mesh.boundingSphere.isEmpty());
+ assert.match(patched,/refreshNativeTransparentBounds\(mesh,previous.active\)/);
+ assert.match(patched,/refreshNativeTransparentBounds\(mesh,bucket.active\)/);
+ assert.throws(()=>patchOcellusTransparentBounds(""),/anchor changed/);
+ geo.dispose();material.dispose();mesh.dispose();
+});
