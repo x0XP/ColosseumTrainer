@@ -208,3 +208,20 @@ test("raster contribution ignores alpha and small colour fluctuations but detect
  assert.match(out,/finally\{mesh.visible=visible;\}/);
  assert.match(out,/this.renderer.setRenderTarget\(previous\)/);
 });
+
+import {verifyFlameRaster} from "./ocellus-scenery-pixel-proof.mjs";
+test("native flame raster proof requires actual RGB changes and restores the live uniform",()=>{
+ const view=(n)=>({width:20,height:20,flame:{changed:n,fraction:n/400,restored:true}});
+ assert.equal(verifyFlameRaster([view(0),view(8),view(0),view(2)]).maximum,8);
+ assert.throws(()=>verifyFlameRaster([view(0),view(0),view(0),view(0)]),/no visible raster contribution/);
+ assert.throws(()=>verifyFlameRaster([view(1)]),/Four flame raster/);
+ assert.throws(()=>verifyFlameRaster([view(1),view(0),view(401),view(0)]),/Malformed/);
+ const unrestored=view(1);unrestored.flame.restored=false;
+ assert.throws(()=>verifyFlameRaster([unrestored,view(0),view(0),view(0)]),/Malformed/);
+ const wrong=view(1);wrong.flame.fraction=.5;
+ assert.throws(()=>verifyFlameRaster([wrong,view(0),view(0),view(0)]),/Malformed/);
+ const out=patchOcellusViewport(original);
+ assert.match(out,/try\{intensity.z=0;renderPixels\(sample\);\}/);
+ assert.match(out,/finally\{intensity.z=original;\}/);
+ assert.match(out,/countOcellusChangedPixels\(base,sample,3\)/);
+});
