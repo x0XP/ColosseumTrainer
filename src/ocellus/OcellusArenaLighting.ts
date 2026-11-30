@@ -151,3 +151,10 @@ export function bossDeathShadow(ageTicks:number,durationCycles:number):number {
  const t=Math.max(0,Math.min(1,(age-.7)/.3));
  return 1-t*t*(3-2*t);
 }
+
+/** The near-wall cut follows the interpolated player anchor, rather than
+ * the fixed centre of the room. The radial exposure still uses the room. */
+export function backdropCutOrigin(player:Readonly<{x:number;y:number}>|undefined):readonly [number,number]{
+ if(!player||!Number.isFinite(player.x)||!Number.isFinite(player.y))return [6.5,5.5];
+ return [player.x+.5,player.y-.5];
+}
