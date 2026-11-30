@@ -508,7 +508,7 @@ export class OcellusRegion extends Region {
     this.addEntity(new OcellusSpotEffect(this, "explosion", () => this.getSnapshot(),this.getVisualTick));
     // The recovered native map places both fixtures at the censer tile.
     for (const fixture of OCELLUS_CENSER_FIXTURES) this.addEntity(new OcellusNativeFixture(this, fixture));
-    for (const at of HOLE_TILES) this.addEntity(new OcellusFloorHole(this, at, () => this.getSnapshot().frame.stage));
+    for (const at of HOLE_TILES) this.addEntity(new OcellusFloorHole(this, at, () => this.getSnapshot().frame.stage,this.getVisualTick));
     const boss = new OcellusBoss(this, BOSS_ANCHOR, { aggro: player });
     // Unit's constructor resets currentStats.hitpoint to the max after
     // setStats(). P4 begins at roughly one quarter of the full fight pool.
