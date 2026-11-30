@@ -2,23 +2,36 @@ import * as THREE from "three";
 import { BOARD_HEIGHT, BOARD_WIDTH } from "./Phase4Rules";
 import { shadowProjection, SHADOW_PADDING_TILES, contactPolygon } from "./OcellusArenaLighting";
 
-/** The decoded native curb positions are immutable and shared by the
- * asset cache. Retain the raster by source identity, not GPU texture. */
-const shadowCanvases=new WeakMap<readonly number[],HTMLCanvasElement>();
-export function floorLighting(positions: readonly number[]): THREE.CanvasTexture {
-  let canvas=shadowCanvases.get(positions);
-  if(!canvas){
-    canvas=bakeFloorLighting(positions);
-    shadowCanvases.set(positions,canvas);
+/** Keep directional sRGB shade in RGB and independent unshifted contact
+ * coverage in alpha. A raw texture avoids canvas alpha premultiplication
+ * destroying the directional channels where contact coverage is zero. */
+export function packFloorShadow(directional:Uint8ClampedArray,contact:Uint8ClampedArray):Uint8Array{
+ if(directional.length!==contact.length||directional.length%4!==0)throw Error("Invalid floor shadow channels");
+ const packed=new Uint8Array(directional);
+ for(let i=3;i<packed.length;i+=4)packed[i]=contact[i];
+ return packed;
+}
+type ShadowRaster={width:number;height:number;pixels:Uint8Array};
+const shadowRasters=new WeakMap<readonly number[],ShadowRaster>();
+export function floorLighting(positions: readonly number[]): THREE.DataTexture {
+  let raster=shadowRasters.get(positions);
+  if(!raster){
+    raster=bakeFloorLighting(positions);
+    shadowRasters.set(positions,raster);
   }
-  const texture=new THREE.CanvasTexture(canvas);
+  const texture=new THREE.DataTexture(raster.pixels.slice(),raster.width,raster.height,THREE.RGBAFormat);
   texture.flipY=false;
-  texture.colorSpace=THREE.SRGBColorSpace;
+  // Shader composes the original canvas colours in sRGB before converting.
+  texture.colorSpace=THREE.NoColorSpace;
+  texture.magFilter=THREE.LinearFilter;
+  texture.minFilter=THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps=true;
+  texture.needsUpdate=true;
   return texture;
 }
 /** Project the original curb, roots and branches once per decoded asset.
  * The floor mesh itself clips this texture to surviving stone. */
-function bakeFloorLighting(positions: readonly number[]): HTMLCanvasElement {
+function bakeFloorLighting(positions: readonly number[]): ShadowRaster {
   const pixels = 48;
   const canvas = document.createElement("canvas");
   canvas.width = (BOARD_WIDTH+2*SHADOW_PADDING_TILES) * pixels;
@@ -58,8 +71,11 @@ function bakeFloorLighting(positions: readonly number[]): HTMLCanvasElement {
   ctx.filter = "none";
   ctx.globalAlpha = .09;
   ctx.drawImage(mask, 0, 0);
-  // Reuse the mask canvas for low rooted geometry. No extra GPU texture;
-  // this small unshifted occlusion grounds the curb and tree bases.
+  const directional=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+  ctx.globalAlpha=1;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  // Reuse the mask canvas for low rooted geometry. Keep its coverage in
+  // alpha rather than compositing at the shifted directional coordinates.
   brush.clearRect(0,0,mask.width,mask.height);
   brush.fillStyle="#302d29";
   brush.beginPath();
@@ -76,5 +92,6 @@ function bakeFloorLighting(positions: readonly number[]): HTMLCanvasElement {
   ctx.drawImage(mask,0,0);
   ctx.filter="none";
   ctx.globalAlpha=1;
-  return canvas;
+  const contact=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+  return {width:canvas.width,height:canvas.height,pixels:packFloorShadow(directional,contact)};
 }
