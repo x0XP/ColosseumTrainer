@@ -19,7 +19,7 @@ import { loadBackdrop, loadArenaJson, loadArenaImage } from "./OcellusArenaAsset
 import {NATIVE_FOUNDATION_TOP_Y,NATIVE_FOUNDATION_MIN_Y,NATIVE_SCENERY_MAX_Y,ARENA_ABYSS_RGB,cliffBackingDepthProfile,cliffVisibility,nativeCliffSampler,nativeCliffSection,nativeBackingPoint,NATIVE_CLIFF_FADE_END,CLIFF_BOTTOM_Y,indexNativeStone} from "./OcellusNativeMesh";
 import { fixtureHeight, fixtureRotation, OCELLUS_CENSER_FIXTURES, nativeSceneryAge, censerGlowAnchor } from "./OcellusNativeScenery";
 import { VOID_RIM_COLOR, VOID_RIM_DEPTH } from "./OcellusStone";
-import type { NativeFixture } from "./OcellusNativeScenery";
+import type { NativeFixture,CenserPoint } from "./OcellusNativeScenery";
 
 /**
  * Visual-only Phase 4 arena. Scenery and effects have no collision, timers or
@@ -420,7 +420,7 @@ class ArenaModel implements Model {
     new THREE.MeshBasicMaterial({ map:this.contactMap, color:0x160f20, transparent:true, opacity:.46, depthWrite:false }));
   private destroyed = false;
 
-  constructor(private readonly read: () => OcellusView,private readonly playerPosition:()=>Tile|undefined,private readonly readTick:()=>number,private readonly readSceneryTick:()=>number) {
+  constructor(private readonly read: () => OcellusView,private readonly playerPosition:()=>Tile|undefined,private readonly readTick:()=>number,private readonly readSceneryTick:()=>number,private readonly readFlameAnchor:(progress:number)=>CenserPoint) {
     // The ground uses the native texture 215 star positions with the
     // measured flood palette; model textures 215 remain unmodified.
     // A loader promise prevents silently displaying a placeholder.
@@ -558,6 +558,8 @@ class ArenaModel implements Model {
     };
     updateFragment("inner-orb",this.lights.innerFragment.value);
     updateFragment("outer-orb",this.lights.outerFragment.value);
+    const flameAnchor=this.readFlameAnchor(progress);
+    this.flameGlow.position.set(flameAnchor.x,GROUND_OVERLAY_Y+flameAnchor.y,flameAnchor.z);
     this.flameGlow.scale.setScalar(flameGlowScale(sceneryTick,progress));
     this.flameGlow.material.opacity=.18*flame;
     const innerRim=this.inner.children[1] as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
@@ -600,18 +602,24 @@ class ArenaModel implements Model {
 export class OcellusArena extends Entity {
   constructor(region: Region, private readonly read: () => OcellusView,private readonly playerPosition:()=>Tile|undefined=()=>undefined,
     private readonly readTick:()=>number=()=>read().frame.tick,
-    private readonly readSceneryTick:()=>number=readTick) {
+    private readonly readSceneryTick:()=>number=readTick,
+    private readonly readFlameAnchor:(progress:number)=>CenserPoint=()=>censerGlowAnchor(OCELLUS_CENSER_FIXTURES[1])) {
     super(region, { x: 0, y: 0 });
   }
   override get collisionType(): CollisionType { return CollisionType.NONE; }
   override get lineOfSight(): LineOfSightMask { return LineOfSightMask.NONE; }
   override get drawOutline(): boolean { return false; }
   override draw(): void { /* Three.js scenery only: prevent a blue 2D entity tile. */ }
-  override create3dModel(): Model { return new ArenaModel(this.read,this.playerPosition,this.readTick,this.readSceneryTick); }
+  override create3dModel(): Model { return new ArenaModel(this.read,this.playerPosition,this.readTick,this.readSceneryTick,this.readFlameAnchor); }
 }
 
 /** Original static-map scenery at the censer tile. No mechanics/collision. */
 export class OcellusNativeFixture extends Entity {
+  private nativeModel?:CacheRenderInstancedModel & {ocellusCenserAnchorAt?:(age:number)=>CenserPoint|undefined};
+  glowAnchor(progress:number):CenserPoint {
+    const centre=this.nativeModel?.ocellusCenserAnchorAt?.(nativeSceneryAge(this.readSceneryTick(),progress));
+    return censerGlowAnchor(this.fixture,centre);
+  }
   constructor(region: Region, private readonly fixture: NativeFixture,private readonly readSceneryTick:()=>number=()=>0) {
     super(region, { ...fixture.tile });
   }
@@ -628,7 +636,7 @@ export class OcellusNativeFixture extends Entity {
     const reference=CacheRenderReferences.model(this.fixture.modelId);
     if(this.fixture.animation<0)return CacheRenderInstancedModel.forRenderable(this,reference);
     const options={onSpotAnimComplete:()=>{},ocellusSceneryAge:(progress:number)=>nativeSceneryAge(this.readSceneryTick(),progress)};
-    return CacheRenderInstancedModel.forRenderable(this,reference,options);
+    return this.nativeModel=CacheRenderInstancedModel.forRenderable(this,reference,options);
   }
 }
 
