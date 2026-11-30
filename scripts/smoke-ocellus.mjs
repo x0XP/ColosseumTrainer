@@ -1097,6 +1097,16 @@ try {
     return {slot:playing.slot,elapsed:playing.elapsed,loop:playing.options?.ocellusLoop===true,key:model.instanceKey,
       drawCounts:draws.map(m=>m.count),expectedCount,normalAttributes:draws.filter(m=>m.geometry.getAttribute("normal")).length,warmClaim:playing.ocellusWarmClaim===true,
       alphaPasses:draws.map(m=>({triangles:m.geometry.getIndex().count/3,transparent:m.material.transparent,depthWrite:m.material.depthWrite})),
+      allocation:[playing,...region.entities.flatMap(e=>{
+        const m=e.cachedModel;return [62357,62739,62508].includes(m?.reference?.modelId)?[m]:[];
+      })].filter(m=>m?.pool?.frames?.length).map(m=>{
+        const pool=m.pool;
+        const meshes=pool.frames.flatMap(f=>[f.mesh,...f.textured]);
+        return {id:m.reference.modelId??m.reference.spotAnims?.[0]?.id,capacity:pool.capacity,
+          slot:m.slot,active:pool.active.size,frames:pool.frames.length,passes:meshes.length,
+          matrices:meshes.map(mesh=>mesh.instanceMatrix.count),
+          bytes:meshes.reduce((sum,mesh)=>sum+mesh.instanceMatrix.array.byteLength,0)};
+      }),
       sortBounds:draws.filter(m=>m.material.transparent).map(m=>{
         const bounds=m.boundingSphere,local=m.geometry.boundingSphere;
         const slots=Array.from(frame.active);
@@ -1123,6 +1133,18 @@ try {
   const fragmentStart=fragmentAtStart.result?.value;
   if(!fragmentStart||!fragmentStart.loop||fragmentStart.slot<0||!Number.isFinite(fragmentStart.elapsed)||fragmentStart.elapsed<.64||!fragmentStart.drawCounts?.length||fragmentStart.drawCounts.some(n=>n!==fragmentStart.expectedCount)||fragmentStart.normalAttributes!==0||!fragmentStart.warmClaim)throw Error("Native outer fragment continuous loop not active: "+JSON.stringify(fragmentStart));
   const validPass=p=>Number.isInteger(p.triangles)&&p.triangles>0&&p.depthWrite===!p.transparent;
+  const allocations=fragmentStart.allocation??[];
+  if(![4310,62357,62739,62508].every(id=>allocations.some(a=>a.id===id))||
+    allocations.some(a=>a.capacity!==16||a.slot<0||a.slot>=16||a.active<1||a.active>16||
+      a.passes<a.frames||a.matrices.length!==a.passes||a.matrices.some(count=>count!==16)||
+      a.bytes!==a.passes*16*16*4))
+    throw Error("Native instance allocation differs from bounded capacity: "+JSON.stringify(allocations));
+  const uniqueAllocations=[...new Map(allocations.map(a=>[a.id,a])).values()];
+  const allocationBytes=uniqueAllocations.reduce((sum,a)=>sum+a.bytes,0);
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-pool-allocation-proof.json"),JSON.stringify({
+    pools:uniqueAllocations,allocationBytes,previousDefaultBytes:allocationBytes*16,
+    savedMatrixBytes:allocationBytes*15
+  },null,2)+"\n");
   if(!fragmentStart.sortBounds?.length||fragmentStart.sortBounds.some(b=>!b.marked||
     !b.slots.length||!Number.isFinite(b.radius)||b.radius<0||!b.singleExact||
     b.centre?.length!==3||!b.centre.every(Number.isFinite)||
