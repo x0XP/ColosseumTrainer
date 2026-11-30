@@ -24,3 +24,15 @@ describe("native region 16472 censer fixtures", () => {
     expect(OCELLUS_ASSETS.models.ocellusCenserAnimatedFixture).toEqual({id:62739,animations:{idle:10772}});
   });
 });
+
+import {nativeSceneryAge} from "../OcellusNativeScenery";
+test("native animated fixtures and holes use a continuous clamped scene age",()=>{
+ expect(nativeSceneryAge(0,0)).toBe(0);
+ expect(nativeSceneryAge(5,1)).toBe(nativeSceneryAge(6,0));
+ expect(nativeSceneryAge(6,.5)).toBeCloseTo(3.9);
+ expect(nativeSceneryAge(6,2)).toBeCloseTo(4.2);
+ expect(nativeSceneryAge(6,-2)).toBeCloseTo(3.6);
+ expect(nativeSceneryAge(6,NaN)).toBeCloseTo(3.6);
+ expect(nativeSceneryAge(NaN,0)).toBe(0);
+ expect(nativeSceneryAge(-3,0)).toBe(0);
+});
