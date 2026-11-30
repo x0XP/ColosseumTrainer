@@ -2261,7 +2261,7 @@ try {
         throw Error("Missing measured "+label+" render phase "+stage+": "+JSON.stringify(groups));
     }
   }
-  const frameBenchmark={renderer:"Chromium ANGLE SwiftShader (software WebGL)",scope:"CI frame cadence and synchronous render call, not isolated GPU duration or device benchmark",
+  const frameBenchmark={source:fs.existsSync("artifacts/ocellus-source-revision.txt")?fs.readFileSync("artifacts/ocellus-source-revision.txt","utf8").trim():null,renderer:"Chromium ANGLE SwiftShader (software WebGL)",scope:"CI frame cadence and synchronous render call, not isolated GPU duration or device benchmark",
     desktop:{samples:desktopFrameSamples.length,groups:desktopBenchmark},portrait:{samples:portraitFrameSamples.length,groups:portraitBenchmark}};
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-frame-benchmark.json"),JSON.stringify(frameBenchmark,null,2)+"\n");
   console.log("Measured native frame cadence: "+JSON.stringify(frameBenchmark));
