@@ -9,6 +9,7 @@ import path from "node:path";
 import {gunzipSync} from "node:zlib";
 import {validateSceneryRaster,verifySceneryRaster,verifyFlameRaster} from "./ocellus-scenery-pixel-proof.mjs";
 import {EXPLOSION_FRAME_LENGTHS} from "./audit-ocellus-spot-assets.mjs";
+import {summarizeFrameBenchmark} from "./ocellus-frame-benchmark.mjs";
 
 const root = path.resolve("dist");
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "osrs-assets/manifest.json"), "utf8"));
@@ -1226,6 +1227,8 @@ try {
     throw Error("Outer-void SDK route crossed the blocked boss or failed to reach the other side: "+JSON.stringify(route));
   console.log("Outer-void boss footprint route verified: "+JSON.stringify(route));
   await captureStage("ocellus-after-outer.png",59,"after-outer");
+  const desktopFrameSamples=(await call("Runtime.evaluate",{expression:"window.__ocellusFrameSamples??[]",returnByValue:true})).result?.value??[];
+  const desktopBenchmark=summarizeFrameBenchmark(desktopFrameSamples);
   let holeProof;
   for(let i=0;i<20;i++){
     holeProof=(await call("Runtime.evaluate",{expression:`(() => {
@@ -2211,6 +2214,18 @@ try {
     await captureStage("ocellus-scenery/portrait-"+stage+".png",tick,stage);
     if(stage==="after-inner")portraitRaster=await readSceneryRaster();
   }
+  const portraitFrameSamples=(await call("Runtime.evaluate",{expression:"window.__ocellusFrameSamples??[]",returnByValue:true})).result?.value??[];
+  const portraitBenchmark=summarizeFrameBenchmark(portraitFrameSamples);
+  for(const [label,groups] of [["desktop",desktopBenchmark],["portrait",portraitBenchmark]]){
+    for(const stage of ["inner-void","after-inner","outer-void"]){
+      if(!groups.some(g=>g.stage===stage&&g.frames>=2&&g.intervals>=1&&g.observedFps>0))
+        throw Error("Missing measured "+label+" render phase "+stage+": "+JSON.stringify(groups));
+    }
+  }
+  const frameBenchmark={renderer:"Chromium ANGLE SwiftShader (software WebGL)",scope:"CI frame cadence and synchronous render call, not isolated GPU duration or device benchmark",
+    desktop:{samples:desktopFrameSamples.length,groups:desktopBenchmark},portrait:{samples:portraitFrameSamples.length,groups:portraitBenchmark}};
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-frame-benchmark.json"),JSON.stringify(frameBenchmark,null,2)+"\n");
+  console.log("Measured native frame cadence: "+JSON.stringify(frameBenchmark));
   const rasterSummary=verifySceneryRaster(orbitRasters,portraitRaster);
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-scenery-pixel-proof.json"),JSON.stringify({views:orbitRasters,portrait:portraitRaster,summary:rasterSummary},null,2)+"\n");
   console.log("Native scenery raster contribution verified: "+JSON.stringify(rasterSummary));
