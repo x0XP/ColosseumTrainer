@@ -1815,13 +1815,17 @@ try {
   // These two surfaces now share only exact Float32 position/colour pairs.
   // Verify the actual WebGL buffer sizes as well as unchanged triangle counts.
   const indexedStoneProof=[
-    ["ocellus-native-curb",curb.positions.length/3],
-    ["ocellus-native-flat-floor",flatFloor.positions.length/3],
-  ].map(([name,originalVertices])=>{
+    ["ocellus-native-curb",curb.positions.length/3,24],
+    ["ocellus-native-flat-floor",flatFloor.positions.length/3,24],
+    ["ocellus-native-backdrop",backdrop.positions.length/3,24],
+    ["ocellus-native-rock-foundation",foundation.positions.length/3,36],
+  ].map(([name,originalVertices,stride])=>{
     const mesh=scenery.find(item=>item.name===name);
-    const originalBytes=originalVertices*24;
+    const originalBytes=originalVertices*stride;
+    const indexBytes=mesh?.vertices<=65535?2:4;
     if(!mesh||mesh.indexCount!==originalVertices||mesh.vertices>=originalVertices||
-      mesh.bufferBytes!==mesh.vertices*24+originalVertices*2||mesh.bufferBytes>=originalBytes)
+      mesh.indexBytes!==indexBytes||mesh.lipVertices!==(stride===36?mesh.vertices:0)||
+      mesh.bufferBytes!==mesh.vertices*stride+originalVertices*indexBytes||mesh.bufferBytes>=originalBytes)
       throw Error("Native stone lossless indexing allocation failed: "+JSON.stringify(mesh));
     return {...mesh,originalVertices,originalBytes,savedBytes:originalBytes-mesh.bufferBytes};
   });
