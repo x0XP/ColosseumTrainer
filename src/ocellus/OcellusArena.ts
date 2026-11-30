@@ -169,10 +169,12 @@ function addFragmentLighting(shader:{uniforms:Record<string,THREE.IUniform>;vert
  shader.vertexShader="varying vec3 fragmentReceiver;\n"+shader.vertexShader.replace("#include <begin_vertex>",`#include <begin_vertex>\nfragmentReceiver=position-vec3(0.,${GROUND_OVERLAY_Y.toFixed(6)},0.);`);
  shader.fragmentShader=`varying vec3 fragmentReceiver;\n uniform vec4 ocellusInnerFragment;\n uniform vec4 ocellusOuterFragment;
  uniform vec4 ocellusExplosion;
- uniform vec3 ocellusPlayerContact;\n float fragmentReflection(vec4 light){\n   float d=length(vec3(fragmentReceiver.xz-light.xy,fragmentReceiver.y*1.5));\n   float falloff=1.-smoothstep(0.,max(light.w,.01),d);\n   return light.z*falloff*falloff;\n }\n `+appendArenaLighting(shader.fragmentShader,`vec2 playerOffset=(fragmentReceiver.xz-ocellusPlayerContact.xy)/vec2(.42,.32);
- float contact=1.-smoothstep(.1,1.,length(playerOffset));
- float contactHeight=1.-smoothstep(.02,.12,abs(fragmentReceiver.y));
- diffuseColor.rgb*=1.-.18*contact*contactHeight*ocellusPlayerContact.z;
+ uniform vec3 ocellusPlayerContact;\n float fragmentReflection(vec4 light){\n   if(light.z<=0.)return 0.;\n   float d=length(vec3(fragmentReceiver.xz-light.xy,fragmentReceiver.y*1.5));\n   float falloff=1.-smoothstep(0.,max(light.w,.01),d);\n   return light.z*falloff*falloff;\n }\n `+appendArenaLighting(shader.fragmentShader,`if(ocellusPlayerContact.z>0.){
+   vec2 playerOffset=(fragmentReceiver.xz-ocellusPlayerContact.xy)/vec2(.42,.32);
+   float contact=1.-smoothstep(.1,1.,length(playerOffset));
+   float contactHeight=1.-smoothstep(.02,.12,abs(fragmentReceiver.y));
+   diffuseColor.rgb*=1.-.18*contact*contactHeight*ocellusPlayerContact.z;
+ }
  diffuseColor.rgb+=vec3(.014,.070,.064)*(fragmentReflection(ocellusInnerFragment)+fragmentReflection(ocellusOuterFragment))*${strength.toFixed(2)};
  diffuseColor.rgb+=vec3(.037,.008,.063)*fragmentReflection(ocellusExplosion)*${strength.toFixed(2)};`);
 }
@@ -180,13 +182,11 @@ function addEnvironmentLighting(shader:{uniforms:Record<string,THREE.IUniform>;v
  shader.uniforms.ocellusRimField=lights.rimField;
  shader.uniforms.ocellusEnvironment=lights.environment;
  shader.uniforms.ocellusHoleReflection=lights.holeReflection;
- shader.vertexShader="varying vec3 ocellusReceiver;\n"+shader.vertexShader.replace("#include <begin_vertex>",`#include <begin_vertex>
-   ocellusReceiver=position-vec3(0.,${GROUND_OVERLAY_Y.toFixed(6)},0.);`);
- shader.fragmentShader=`varying vec3 ocellusReceiver;
- uniform sampler2D ocellusRimField;
+ // addFragmentLighting supplies the identical receiver varying once.
+ shader.fragmentShader=`uniform sampler2D ocellusRimField;
  uniform vec3 ocellusEnvironment;
  uniform float ocellusHoleReflection;
- `+appendArenaLighting(shader.fragmentShader,`vec2 rimUV=(ocellusReceiver.xz+vec2(${REFLECTION_PADDING.toFixed(1)},${(REFLECTION_PADDING+1).toFixed(1)}))
+ `+appendArenaLighting(shader.fragmentShader,`vec2 rimUV=(fragmentReceiver.xz+vec2(${REFLECTION_PADDING.toFixed(1)},${(REFLECTION_PADDING+1).toFixed(1)}))
      /vec2(${(BOARD_WIDTH+2*REFLECTION_PADDING).toFixed(1)},${(BOARD_HEIGHT+2*REFLECTION_PADDING).toFixed(1)});
    vec2 rimMargin=min(rimUV,1.-rimUV);
    float rimInside=smoothstep(0.,.02,min(rimMargin.x,rimMargin.y));
@@ -194,7 +194,7 @@ function addEnvironmentLighting(shader:{uniforms:Record<string,THREE.IUniform>;v
    float floodReflection=clamp(dot(rimField.rg,ocellusEnvironment.xy),0.,1.);
    float holeLight=rimField.b*ocellusHoleReflection;
    float reflected=(floodReflection+(1.-floodReflection)*holeLight)*rimInside;
-   float reliefFade=1.-smoothstep(.02,.8,abs(ocellusReceiver.y));
+   float reliefFade=1.-smoothstep(.02,.8,abs(fragmentReceiver.y));
    diffuseColor.rgb+=vec3(.037,.008,.063)*reflected*reliefFade;
  `);
  addFragmentLighting(shader,lights,1);
@@ -248,7 +248,7 @@ async function loadNativeFoundation(lights:ArenaLightUniforms): Promise<{ mesh: 
     addEnvironmentLighting(shader,lights);
     nativeRockDepth(shader);
   };
-  material.customProgramCacheKey=()=>"ocellus-native-foundation-depth-v7";
+  material.customProgramCacheKey=()=>"ocellus-native-foundation-depth-v8";
   const mesh = new THREE.Mesh(geo,material);
   mesh.name = "ocellus-native-rock-foundation";
   return { mesh, backingTiles: data.backingTiles, sample:nativeCliffSampler(data.positions,data.vertexColors),nativePositions:data.positions };
@@ -335,7 +335,7 @@ function stoneLightingMaterial(lighting: THREE.Texture,lights:ArenaLightUniforms
     addEnvironmentLighting(shader,lights);
     shader.fragmentShader=shader.fragmentShader.replace("warmth * warmth;","warmth * warmth * ocellusEnvironment.z;");
   };
-  material.customProgramCacheKey=()=>"ocellus-stone-lighting-v6";
+  material.customProgramCacheKey=()=>"ocellus-stone-lighting-v7";
   return material;
 }
 
@@ -390,7 +390,7 @@ function makeVoidLayer(tiles: readonly Tile[], stars: THREE.Texture,lights:Arena
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   }));
   surface.material.onBeforeCompile=shader=>addFragmentLighting(shader,lights,.65);
-  surface.material.customProgramCacheKey=()=>"ocellus-flood-fragment-light-v4";
+  surface.material.customProgramCacheKey=()=>"ocellus-flood-fragment-light-v5";
   surface.name="ocellus-void-surface";
   const rim=new THREE.Mesh(rimGeometry(tiles), new THREE.MeshBasicMaterial({
     vertexColors: true, side: THREE.DoubleSide, transparent: true,
