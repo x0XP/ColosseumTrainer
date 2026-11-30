@@ -1230,7 +1230,12 @@ try {
   for(let i=0;i<20;i++){
     holeProof=(await call("Runtime.evaluate",{expression:`(() => {
       const proof=window.__ocellusHoleProof,r=window.__ocellusSmokeRegion;
-      return {samples:proof?.samples??[],sameActors:proof?.models.every(m=>r.entities.some(e=>e.cachedModel===m))};
+      const texture=r.entities.find(e=>e.cachedModel?.root?.name==="ocellus-arena")?.cachedModel?.lights?.rimField?.value;
+      const pixels=texture?.image?.data;
+      let blue=0,maximum=0;
+      if(pixels)for(let i=2;i<pixels.length;i+=4){if(pixels[i]>0)blue++;maximum=Math.max(maximum,pixels[i]);}
+      return {samples:proof?.samples??[],sameActors:proof?.models.every(m=>r.entities.some(e=>e.cachedModel===m)),
+        field:{width:texture?.image?.width,height:texture?.image?.height,blue,maximum}};
     })()`,returnByValue:true})).result?.value;
     if(holeProof?.samples.filter(s=>s.stage==="after-outer"&&s.visible).length>=3)break;
     await sleep(50);
@@ -1238,7 +1243,7 @@ try {
   const hidden=holeProof?.samples?.filter(s=>s.stage==="outer-void")??[];
   const revealed=holeProof?.samples?.filter(s=>s.stage==="after-outer")??[];
   const tileKey=s=>s.tile.x+":"+s.tile.y;
-  if(!holeProof?.sameActors||new Set(hidden.map(tileKey)).size!==3||new Set(revealed.map(tileKey)).size!==3||
+  if(!holeProof?.sameActors||holeProof.field?.width!==216||holeProof.field?.height!==204||holeProof.field?.blue!==816||holeProof.field?.maximum!==254||new Set(hidden.map(tileKey)).size!==3||new Set(revealed.map(tileKey)).size!==3||
      new Set(hidden.map(s=>s.tick)).size<2||
      hidden.some(s=>s.visible||s.frame!==-1||s.reflection!==0)||
      revealed.some(s=>!s.visible||!Number.isInteger(s.frame)||s.frame<0||s.frame>=s.frameCount||s.reflection!==.36)||
