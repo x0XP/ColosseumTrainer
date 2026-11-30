@@ -76,7 +76,7 @@ import { preloadAnimationFrameSounds } from "./rendering/AnimationFrameSounds";`
   replace('    const activeRenderables = new Set(region.getRenderables());', '    const activeRenderables = new Set(region.getRenderables().filter(renderable=>!omitOcellusRenderActor(renderable)));');
   replace('    renderables.forEach((r) => {\n      r.drawUILayer(world.tickPercent, getUILayerProjector(r), this.uiCanvasContext, SPRITE_SCALE);', '    renderables.forEach((r) => {\n      if (omitOcellusRenderActor(r)) return;\n      r.drawUILayer(world.tickPercent, getUILayerProjector(r), this.uiCanvasContext, SPRITE_SCALE);');
   replace('      this.lastRenderTime = now;', `      if (ocellusViewportDiagnostics()) {
-        const debugWindow = window as Window & {__ocellusSceneryPixels?:()=>{width:number;height:number;layers:Array<{name:string;changed:number;fraction:number}>};__ocellusViewportMetrics?: {
+        const debugWindow = window as Window & {__ocellusSceneryPixels?:()=>{width:number;height:number;layers:Array<{name:string;changed:number;fraction:number}>;flame:{changed:number;fraction:number;restored:boolean}|null};__ocellusViewportMetrics?: {
           actors:number; calls:number; triangles:number; abyss:string|null;
           finiteAbyss:boolean; innerVoid:boolean; outerVoid:boolean;
           rims:Array<{name:string;vertices:number;channels:number;colour:string;alphaEdge:number;alphaFade:number;normalBlend:boolean;depthWrite:boolean}>;
@@ -143,7 +143,18 @@ import { preloadAnimationFrameSounds } from "./rendering/AnimationFrameSounds";`
               const changed=countOcellusChangedPixels(base,sample,6);
               layers.push({name,changed,fraction:changed/(width*height)});
             }
-            return {width,height,layers};
+            // Keep geometry and the flame sprite untouched. Isolate the
+            // actual warm-light contribution at the exact same pose.
+            const intensity=this.scene.getObjectByName("ocellus-arena")?.userData.ocellusFlameIntensity;
+            let flame:{changed:number;fraction:number;restored:boolean}|null=null;
+            if(intensity instanceof THREE.Vector3&&intensity.z>0){
+              const original=intensity.z;
+              try{intensity.z=0;renderPixels(sample);}
+              finally{intensity.z=original;}
+              const changed=countOcellusChangedPixels(base,sample,3);
+              flame={changed,fraction:changed/(width*height),restored:intensity.z===original};
+            }
+            return {width,height,layers,flame};
           }finally{
             this.renderer.setRenderTarget(previous);
             target.dispose();
