@@ -190,3 +190,23 @@ test("prepared mesh cache retains index width and retries failed preparations",(
  expect(second.lipDistances).toBeUndefined();
  expect(second.indices).not.toBe(first.indices);
 });
+
+import {createNativeBackingCache} from "../OcellusNativeMesh";
+test("native backing preparations are reused per original source and inset, with isolated arrays",()=>{
+ const cached=createNativeBackingCache(),source=[0,1,2];
+ let prepares=0;
+ const prepare=()=>{prepares++;return {positions:new Float32Array([1,2,3]),colours:new Float32Array([.2,.3,.4])};};
+ const first=cached(source,.2,prepare),second=cached(source,.2,prepare);
+ expect(prepares).toBe(1);
+ expect(first).toEqual(second);
+ expect(first.positions).not.toBe(second.positions);
+ expect(first.colours).not.toBe(second.colours);
+ first.positions[0]=99;first.colours[0]=99;
+ expect(cached(source,.2,prepare)).toEqual(second);
+ cached(source,.3,prepare);cached([...source],.2,prepare);
+ expect(prepares).toBe(3);
+ expect(()=>cached(source,.4,()=>{throw Error("retry");})).toThrow("retry");
+ expect(cached(source,.4,prepare)).toEqual(second);
+ expect(prepares).toBe(4);
+ expect(()=>cached(source,NaN,prepare)).toThrow("Invalid cliff backing inset");
+});
