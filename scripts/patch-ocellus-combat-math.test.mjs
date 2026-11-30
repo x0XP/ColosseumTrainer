@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalHitChance,successfulDamage,twistedBowPercent,patchWeaponMath,patchRangedMath,patchTwistedBowMath,patchDefenderStyle,patchMeleeDefence,patchRangedDefence} from "./patch-ocellus-combat-math.mjs";
+import {normalHitChance,successfulDamage,twistedBowPercent,patchWeaponMath,patchRangedMath,patchTwistedBowMath,patchDefenderStyle,patchMeleeDefence,patchRangedDefence,prayerDefenceLevels,patchMagicDefence,patchPrayerDefenceHelper} from "./patch-ocellus-combat-math.mjs";
 
 test("normal hit chance matches enumeration of every inclusive attack/defence pair",()=>{
  for(let attack=0;attack<=25;attack++)for(let defence=0;defence<=25;defence++){
@@ -81,17 +81,38 @@ test("defence bonus reads the target style and is absent for NPCs and unarmed pl
 });
 test("melee defence uses the defender's boosted level and style, not the attacker's",()=>{
  const s="return Math.floor(from.currentStats.defence * prayerMultiplier) + bonuses.styleBonus + 8;";
- const roll=new Function("from","to","prayerMultiplier","bonuses",patchMeleeDefence(s));
- const ctx={defenderStyleBonus:()=>3};
- assert.equal(roll.call(ctx,{currentStats:{defence:300}},{currentStats:{defence:99}},1.25,{styleBonus:1}),134);
- assert.equal(roll.call(ctx,{currentStats:{defence:1}},{currentStats:{defence:99}},1,{styleBonus:0}),110);
+ const roll=new Function("from","to","prayerMultiplier","bonuses","UnitTypes",patchMeleeDefence(s));
+ const ctx={defenderStyleBonus:()=>3,playerPrayerDefence:to=>prayerDefenceLevels(to.currentStats.defence,99,to.prayers)};
+ assert.equal(roll.call(ctx,{currentStats:{defence:300}},{type:1,currentStats:{defence:99},prayers:["Piety"]},1.25,{styleBonus:1},{PLAYER:1}),134);
+ assert.equal(roll.call(ctx,{currentStats:{defence:1}},{type:1,currentStats:{defence:99},prayers:[]},1,{styleBonus:0},{PLAYER:1}),110);
 });
 test("ranged player defence is integer-rounded and NPC calculation is unchanged",()=>{
  const s="    return (to.currentStats.defence * prayerMultiplier + 9) * (to.bonuses.defence.range + 64);";
  const roll=new Function("to","prayerMultiplier","UnitTypes",patchRangedDefence(s));
- const ctx={defenderStyleBonus:()=>3};
+ const ctx={defenderStyleBonus:()=>3,playerPrayerDefence:to=>prayerDefenceLevels(to.currentStats.defence,99,to.prayers??[])};
  const target={type:1,currentStats:{defence:99},bonuses:{defence:{range:36}}};
- assert.equal(roll.call(ctx,target,1.25,{PLAYER:1}),13400);
+ assert.equal(roll.call(ctx,{...target,prayers:["Rigour"]},1.25,{PLAYER:1}),13400);
  assert.equal(roll.call(ctx,target,1,{PLAYER:1}),11000);
+ assert.equal(roll.call(ctx,{...target,type:2},1,{PLAYER:1}),10800);
+});
+
+test("separate defensive and magical prayer levels use integer factors",()=>{
+ for(const [names,expected] of [
+  [[],{defence:99,magic:99}],
+  [["Mystic Might"],{defence:99,magic:113}],
+  [["Steel Skin"],{defence:113,magic:99}],
+  [["Steel Skin","Mystic Might"],{defence:113,magic:113}],
+  [["Piety"],{defence:123,magic:99}],
+  [["Augury"],{defence:123,magic:123}],
+  [["Rigour","Rigour"],{defence:123,magic:99}],
+ ])assert.deepEqual(prayerDefenceLevels(99,99,names),expected);
+});
+test("magic defence uses independently rounded 70/30 levels and preserves NPC calculation",()=>{
+ const source="    return (9 + to.currentStats.magic * prayerMultiplier) * (to.bonuses.defence.magic + 64);";
+ const roll=new Function("to","prayerMultiplier","UnitTypes",patchMagicDefence(source));
+ const target={type:1,currentStats:{defence:70,magic:99},bonuses:{defence:{magic:36}}};
+ const ctx={playerPrayerDefence:to=>prayerDefenceLevels(to.currentStats.defence,to.currentStats.magic,to.prayers??[]),defenderStyleBonus:()=>3};
+ assert.equal(roll.call(ctx,target,1,{PLAYER:1}),10100);
+ assert.equal(roll.call(ctx,{...target,prayers:["Augury"]},1.25,{PLAYER:1}),12300);
  assert.equal(roll.call(ctx,{...target,type:2},1,{PLAYER:1}),10800);
 });
