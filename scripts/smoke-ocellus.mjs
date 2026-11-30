@@ -1073,11 +1073,11 @@ try {
       if(typeof model.options?.ocellusSceneryAge!=="function")return {error:"Missing logical scenery age"};
       model.draw=function(scene,delta,progress,location,rotation,pitch,visible,offsets,...rest){
         draw.call(this,scene,delta,progress,location,rotation,pitch,visible,offsets,...rest);
-        const tick=r.getVisualTick(),stage=r.getSnapshot().frame.stage;
+        const tick=r.getSnapshot().frame.tick,stage=r.getSnapshot().frame.stage,sceneryTick=r.getSceneryTick();
         const tile={x:entity.location.x,y:entity.location.y};
-        const expected=(tick+Math.max(0,Math.min(1,progress)))*.6;
+        const expected=(sceneryTick+Math.max(0,Math.min(1,progress)))*.6;
         const prior=samples.find(s=>s.tick===tick&&s.tile.x===tile.x&&s.tile.y===tile.y&&s.visible===visible);
-        if(!prior&&samples.length<400)samples.push({tick,stage,progress,tile,visible,
+        if(!prior&&samples.length<400)samples.push({tick,sceneryTick,stage,progress,tile,visible,
           age:this.pool?.loopElapsed,expected,frame:this.currentFrame,frameCount:this.pool?.frames?.length,slot:this.slot});
       };
     }
