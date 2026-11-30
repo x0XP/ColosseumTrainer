@@ -284,17 +284,22 @@ export function patchOcellusFrameTiming(source){
  const anchor="      const outcome = this.render();";
  if(source.split(anchor).length!==2)throw Error("Pinned frame timing anchor changed");
  return source.replace(anchor,`      const outcome = this.render();
-      if(ocellusViewportDiagnostics()&&outcome.kind==="rendered"){
+      if(ocellusViewportDiagnostics()){
         const ended=window.performance.now();
-        const r=Trainer.player?.region as unknown as {getSnapshot?:()=>{frame:{stage:string;tick:number};bossHp:number;playerHp:number;result:unknown}}|undefined;
+        type FrameTiming={at:number;renderMs:number;width:number;height:number;dpr:number;stage:string;tick:number;live:boolean;calls:number;triangles:number;attempt:number;sequence:number};
+        type TimingCursor={player:object|null;attempt:number;sequence:number};
+        const w=window as Window&{__ocellusFrameSamples?:FrameTiming[];__ocellusFrameCursor?:TimingCursor};
+        const cursor=w.__ocellusFrameCursor??={player:null,attempt:0,sequence:0};
+        const player=Trainer.player;
+        if(player&&cursor.player!==player){cursor.player=player;cursor.attempt++;}
+        cursor.sequence++;
+        const r=player?.region as unknown as {world?:{isPaused:boolean};getSnapshot?:()=>{frame:{stage:string;tick:number};bossHp:number;playerHp:number;result:unknown}}|undefined;
         const view=r?.getSnapshot?.();
-        if(view&&view.frame.tick>=8&&view.frame.tick<=59&&!view.result&&view.bossHp>0&&view.playerHp>0){
-          type FrameTiming={at:number;renderMs:number;width:number;height:number;dpr:number;stage:string;tick:number;live:boolean;calls:number;triangles:number};
-          const w=window as Window&{__ocellusFrameSamples?:FrameTiming[]};
+        if(outcome.kind==="rendered"&&r?.world?.isPaused===false&&view&&view.frame.tick>=8&&view.frame.tick<=59&&!view.result&&view.bossHp>0&&view.playerHp>0){
           const samples=w.__ocellusFrameSamples??=[];
           const info=this.renderer.info.render;
           if(samples.length<4096)samples.push({at:now,renderMs:ended-now,width:this.renderer.domElement.width,height:this.renderer.domElement.height,
-            dpr:window.devicePixelRatio,stage:view.frame.stage,tick:view.frame.tick,live:true,calls:info.calls,triangles:info.triangles});
+            dpr:window.devicePixelRatio,stage:view.frame.stage,tick:view.frame.tick,live:true,calls:info.calls,triangles:info.triangles,attempt:cursor.attempt,sequence:cursor.sequence});
         }
       }`);
 }
