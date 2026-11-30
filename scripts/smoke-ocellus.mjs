@@ -1737,8 +1737,9 @@ try {
       const region=window.__ocellusSmokeRegion,button=document.querySelector(".trainer-reset-button");
       if (!region || !button) return null;
       window.__ocellusPreviousPlayer=region.player;
+      const preparations=JSON.parse(JSON.stringify(window.__ocellusNativePreparations??null));
       button.click();
-      return {seed:region.sim.seed};
+      return {seed:region.sim.seed,preparations};
     })()`,
     returnByValue: true,
   });
@@ -1869,7 +1870,7 @@ try {
       const entities=region.entities;
       return {warmup:window.__ocellusWarmup??null,logicalTiles:entities.filter(e=>e.omitFromOcellus3d===true).length,
         visibleEntities:entities.filter(e=>e.omitFromOcellus3d!==true).length,
-        metrics:window.__ocellusViewportMetrics??null};
+        metrics:window.__ocellusViewportMetrics??null,preparations:window.__ocellusNativePreparations??null};
     })()`,returnByValue:true,
   });
   const perf=performanceProbe.result?.value;
@@ -1916,6 +1917,14 @@ try {
       throw Error("Native stone lossless indexing allocation failed: "+JSON.stringify(mesh));
     return {...mesh,originalVertices,originalBytes,savedBytes:originalBytes-mesh.bufferBytes};
   });
+  const beforePrep=beforeReset.result?.value?.preparations,afterPrep=perf.preparations;
+  for(const [kind,expected] of [["stone",4],["backing",1]]){
+    if(!beforePrep?.[kind]||!afterPrep?.[kind]||beforePrep[kind].built!==expected||
+       afterPrep[kind].built!==beforePrep[kind].built||
+       afterPrep[kind].reused-beforePrep[kind].reused!==expected)
+      throw Error("Native mesh preparation did not reuse cached CPU data on actual retry: "+JSON.stringify({beforePrep,afterPrep,kind}));
+  }
+  fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-reset-preparation-proof.json"),JSON.stringify({before:beforePrep,after:afterPrep},null,2)+"\n");
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-indexed-stone-proof.json"),JSON.stringify(indexedStoneProof,null,2)+"\n");
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-runtime-scenery.json"),JSON.stringify(scenery,null,2)+"\n");
   const rockPrograms=perf.metrics.nativeRockPrograms;
