@@ -248,22 +248,30 @@ export function patchOcellusTextureWarmup(source){
  const anchor="    await this.renderer.compileAsync(this.scene, this.camera);";
  if(source.split(anchor).length!==2)throw Error("Pinned SDK texture warmup anchor changed");
  return source.replace(anchor,`    const warmedTextures=new Set<THREE.Texture>();
+    const shaderTextures=new Set<THREE.Texture>();
+    const warm=(map:THREE.Texture|undefined)=>{
+      if(map?.image&&!warmedTextures.has(map)){
+        this.renderer.initTexture(map);
+        warmedTextures.add(map);
+      }
+    };
     for(const root of preloadedRoots){
       root.traverse(object=>{
-        if(!(object instanceof THREE.Mesh))return;
-        const materials=Array.isArray(object.material)?object.material:[object.material];
-        for(const material of materials){
-          const map=(material as THREE.MeshBasicMaterial).map;
-          if(map?.image&&!warmedTextures.has(map)){
-            this.renderer.initTexture(map);
-            warmedTextures.add(map);
+        const explicit=object.userData?.ocellusWarmTextures;
+        if(Array.isArray(explicit))for(const map of explicit){
+          if(map instanceof THREE.Texture&&map.image){
+            warm(map);
+            shaderTextures.add(map);
           }
         }
+        if(!(object instanceof THREE.Mesh)&&!(object instanceof THREE.Sprite))return;
+        const materials=Array.isArray(object.material)?object.material:[object.material];
+        for(const material of materials)warm((material as THREE.MeshBasicMaterial).map??undefined);
       });
     }
     if(ocellusViewportDiagnostics()){
-      (window as Window&{__ocellusWarmup?:{roots:number;textures:number;arena:boolean}}).__ocellusWarmup={
-        roots:preloadedRoots.length,textures:warmedTextures.size,
+      (window as Window&{__ocellusWarmup?:{roots:number;textures:number;shaderTextures:number;arena:boolean}}).__ocellusWarmup={
+        roots:preloadedRoots.length,textures:warmedTextures.size,shaderTextures:shaderTextures.size,
         arena:preloadedRoots.some(root=>root.name==="ocellus-arena")
       };
     }
