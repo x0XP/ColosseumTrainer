@@ -12,8 +12,8 @@ export function summarizeFrameBenchmark(samples){
  for(const s of samples){
   if(![s.at,s.renderMs,s.width,s.height,s.dpr,s.tick,s.calls,s.triangles].every(Number.isFinite)||
     s.renderMs<0||s.width<1||s.height<1||s.dpr<=0||s.tick<0||
-    s.calls<0||s.triangles<0||typeof s.stage!=="string"||typeof s.live!=="boolean"||
-    (previous&&s.at<=previous.at))throw Error("Invalid render timing sample: "+JSON.stringify(s));
+    s.calls<0||s.triangles<0||!Number.isSafeInteger(s.attempt)||s.attempt<1||!Number.isSafeInteger(s.sequence)||s.sequence<1||typeof s.stage!=="string"||typeof s.live!=="boolean"||
+    (previous&&(s.at<previous.at||s.sequence<=previous.sequence||s.attempt<previous.attempt)))throw Error("Invalid render timing sample: "+JSON.stringify(s));
   const p=previous;previous=s;
   if(!s.live||!phases.includes(s.stage)||s.tick<8||s.tick>59)continue;
   const key=[s.width,s.height,s.dpr,s.stage].join(":");
@@ -21,7 +21,7 @@ export function summarizeFrameBenchmark(samples){
   groups.set(key,g);
   g.render.push(s.renderMs);g.calls.push(s.calls);g.triangles.push(s.triangles);
   // Do not treat a resize, phase change, or reset as a frame interval.
-  if(p?.live&&p.stage===s.stage&&p.width===s.width&&p.height===s.height&&p.dpr===s.dpr&&s.tick>=p.tick&&p.tick>=8)
+  if(p?.live&&p.attempt===s.attempt&&s.sequence===p.sequence+1&&s.at>p.at&&p.stage===s.stage&&p.width===s.width&&p.height===s.height&&p.dpr===s.dpr&&s.tick>=p.tick&&p.tick>=8)
    g.interval.push(s.at-p.at);
  }
  return [...groups.values()].map(g=>({
