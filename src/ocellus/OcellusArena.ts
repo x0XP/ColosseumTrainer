@@ -34,8 +34,7 @@ const EDGE = SURFACE + 0.002;
 // The recovered rock tops are at -1/128 (floor) and 63/128 (curb).
 const NATIVE_FLOOR_Y = GROUND_OVERLAY_Y - 1 / 128;
 const RIM = VOID_RIM_COLOR;
-const flameTile=OCELLUS_CENSER_FIXTURES[1].tile;
-const flameX=flameTile.x+.5, flameZ=flameTile.y-.5;
+const initialFlameAnchor=censerGlowAnchor(OCELLUS_CENSER_FIXTURES[1]);
 // Display-space match for the exposed olive stone in the P4 walking clip.
 const STONE_EXPOSURE = 1.06;
 const CLIFF_EXPOSURE = 1.48;
@@ -148,6 +147,7 @@ function makeRimReflectionTexture():THREE.DataTexture{
 type ArenaLightUniforms={
  rimField:{value:THREE.DataTexture};
  environment:{value:THREE.Vector3};
+ flamePosition:{value:THREE.Vector3};
  innerFragment:{value:THREE.Vector4};
  outerFragment:{value:THREE.Vector4};
  playerContact:{value:THREE.Vector3};
@@ -292,13 +292,13 @@ function stoneLightingMaterial(lighting: THREE.Texture,lights:ArenaLightUniforms
   const material = new THREE.MeshBasicMaterial({vertexColors:true, side:THREE.FrontSide});
   material.onBeforeCompile = shader => {
     shader.uniforms.stoneShadow = {value:lighting};
-    shader.uniforms.flamePosition = {value:new THREE.Vector2(flameX, flameZ)};
+    shader.uniforms.flamePosition = lights.flamePosition;
     shader.vertexShader = "varying vec3 stonePosition;\n" + shader.vertexShader.replace(
       "#include <begin_vertex>", `#include <begin_vertex>
       stonePosition = position - vec3(0., ${GROUND_OVERLAY_Y.toFixed(6)}, 0.);`);
     shader.fragmentShader = `varying vec3 stonePosition;
       uniform sampler2D stoneShadow;
-      uniform vec2 flamePosition;
+      uniform vec3 flamePosition;
       ` + shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
       float h = max(stonePosition.y, 0.);
       vec2 shadowUv = (stonePosition.xz + vec2(${SHADOW_PADDING_TILES.toFixed(1)}, ${(1+SHADOW_PADDING_TILES).toFixed(1)}) - h * vec2(${SHADOW_RAY_X}, ${SHADOW_RAY_Z}))
@@ -308,13 +308,16 @@ function stoneLightingMaterial(lighting: THREE.Texture,lights:ArenaLightUniforms
       float inside = smoothstep(0., .015, min(margin.x, margin.y));
       float receive = (1. - smoothstep(.05, .75, h)) * inside;
       diffuseColor.rgb *= mix(vec3(1.), shade, receive);
-      vec3 toFlame = vec3(stonePosition.xz - flamePosition, (h - .65) * .8);
+      // Ground bounce remains broad and low; raised receivers follow
+      // the native animated flame. Transition smoothly across the curb.
+      float flameHeight = mix(.65, flamePosition.y, smoothstep(.45, 1.4, h));
+      vec3 toFlame = vec3(stonePosition.xz - flamePosition.xz, (h - flameHeight) * .8);
       float warmth = 1. - smoothstep(.25, 2.15, length(toFlame));
       diffuseColor.rgb += vec3(.051, .020, .003) * warmth * warmth;`);
     addEnvironmentLighting(shader,lights);
     shader.fragmentShader=shader.fragmentShader.replace("warmth * warmth;","warmth * warmth * ocellusEnvironment.z;");
   };
-  material.customProgramCacheKey=()=>"ocellus-stone-lighting-v2";
+  material.customProgramCacheKey=()=>"ocellus-stone-lighting-v3";
   return material;
 }
 
@@ -410,6 +413,7 @@ class ArenaModel implements Model {
   private readonly flatFloorReady:Promise<void>;
   private lighting?: THREE.Texture;
   private readonly lights:ArenaLightUniforms={rimField:{value:makeRimReflectionTexture()},environment:{value:new THREE.Vector3(0,0,1)},
+    flamePosition:{value:new THREE.Vector3(initialFlameAnchor.x,initialFlameAnchor.y,initialFlameAnchor.z)},
     innerFragment:{value:new THREE.Vector4(0,0,0,1)},outerFragment:{value:new THREE.Vector4(0,0,0,1)},
     playerContact:{value:new THREE.Vector3(0,0,0)}};
   private readonly contactMap=contactTexture();
@@ -461,7 +465,7 @@ class ArenaModel implements Model {
     this.bossShadow.rotation.x=-Math.PI/2;
     this.bossShadow.scale.set(1.18,.83,1);
     this.bossShadow.position.set(BOSS_ANCHOR.x+1.5,NATIVE_FLOOR_Y+.002,BOSS_ANCHOR.y-1.5);
-    const glowAnchor=censerGlowAnchor(OCELLUS_CENSER_FIXTURES[1]);
+    const glowAnchor=initialFlameAnchor;
     this.flameGlow.name="ocellus-native-censer-glow";
     this.flameGlow.position.set(glowAnchor.x,GROUND_OVERLAY_Y+glowAnchor.y,glowAnchor.z);
     this.root.add(this.bossShadow,this.flameGlow);
@@ -564,6 +568,7 @@ class ArenaModel implements Model {
     updateFragment("inner-orb",this.lights.innerFragment.value);
     updateFragment("outer-orb",this.lights.outerFragment.value);
     const flameAnchor=this.readFlameAnchor(progress);
+    this.lights.flamePosition.value.set(flameAnchor.x,flameAnchor.y,flameAnchor.z);
     this.flameGlow.position.set(flameAnchor.x,GROUND_OVERLAY_Y+flameAnchor.y,flameAnchor.z);
     this.flameGlow.scale.setScalar(flameGlowScale(sceneryTick,progress));
     this.flameGlow.material.opacity=.18*flame;
