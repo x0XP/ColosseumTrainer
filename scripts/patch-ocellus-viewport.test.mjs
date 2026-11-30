@@ -256,3 +256,15 @@ test("render cadence groups consecutive same-phase frames and separates submissi
  assert.match(patched,/samples.length<4096/);
  assert.throws(()=>patchOcellusFrameTiming(""),/anchor changed/);
 });
+
+import {summarizeOcellusRenderList} from "./patch-ocellus-viewport.mjs";
+test("render-list attribution keeps passes, group runs and double-sided transparency distinct",()=>{
+ const parent={name:"ocellus-arena"},object={name:"floor",parent,type:"Mesh"},fx={name:"impact",type:"InstancedMesh",isInstancedMesh:true};
+ const basic={type:"MeshBasicMaterial",transparent:false,side:0};
+ const alpha={type:"MeshBasicMaterial",transparent:true,side:2,forceSinglePass:false};
+ const rows=summarizeOcellusRenderList({opaque:[{object,material:basic},{object,material:basic,group:{start:0}}],transparent:[{object:fx,material:alpha,group:{start:3}},{object:fx,material:{...alpha,forceSinglePass:true}}],transmissive:[]});
+ assert.equal(rows.length,2);
+ assert.deepEqual(rows[0],{name:"floor / ocellus-arena",pass:"opaque",material:"MeshBasicMaterial",entries:2,groupEntries:1,instancedEntries:0,doubleSidedTransparent:0});
+ assert.deepEqual(rows[1],{name:"impact",pass:"transparent",material:"MeshBasicMaterial",entries:2,groupEntries:1,instancedEntries:2,doubleSidedTransparent:1});
+ assert.deepEqual(summarizeOcellusRenderList({}),[]);
+});
