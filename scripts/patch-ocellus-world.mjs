@@ -40,9 +40,30 @@ export function patchOcellusCueClock(source){
  if(source.split(anchor).length!==2)throw Error("Pinned SDK cue clock anchor changed");
  return source.replace(anchor,"    this.tickPercent = Math.min(1, Math.max(0, (now - this.tickTimer) / Settings.tickMs));\n    this.regions.forEach(region=>(region as Region & {ocellusCueTick?:(percent:number)=>void}).ocellusCueTick?.(this.tickPercent));\n    Viewport.viewport.draw(this);");
 }
+
+/** A new attempt must not inherit the previous attempt's flight models
+ * or XP-drop overlay. Scoped to the temporary Ocellus SDK. */
+export function patchOcellusAttemptReset(source){
+ const anchor="    DelayedAction.reset();";
+ if(source.split(anchor).length!==2)throw Error("Pinned region reset anchor changed");
+ const importAnchor='import { DelayedAction } from "./DelayedAction";';
+ if(source.split(importAnchor).length!==2)throw Error("Pinned region import anchor changed");
+ return source.replace(importAnchor,importAnchor+'\nimport { XpDropController } from "./XpDropController";')
+ .replace(anchor,anchor+`
+    this.projectileGraphics = [];
+    const xp=XpDropController.controller;
+    if(xp){
+      xp.drops=[{},{},{},{}];
+      xp.lastDropSkill=null;
+      xp.startupTimeout();
+    }`);
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const path=process.argv[2];
  if(!path)throw Error("Expected pinned SDK World.ts");
  writeFileSync(path,patchOcellusCueClock(patchOcellusWorld(readFileSync(path,"utf8"))));
+ const regionPath=path.slice(0,path.lastIndexOf("/"))+"/Region.ts";
+ writeFileSync(regionPath,patchOcellusAttemptReset(readFileSync(regionPath,"utf8")));
  console.log("Ocellus world: resolve movement before tile hazards; retain hit queue order");
 }
