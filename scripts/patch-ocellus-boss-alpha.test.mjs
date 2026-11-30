@@ -1,15 +1,15 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {patchOcellusBossAlpha,patchOcellusRiftAlpha,riftAlphaRuns} from "./patch-ocellus-boss-alpha.mjs";
+import {patchOcellusBossAlpha,patchOcellusRiftAlpha,riftAlphaRuns,stableActorQueues} from "./patch-ocellus-boss-alpha.mjs";
 const fixture=`      const hasVertexAlpha = needsVertexAlpha(payload);
       if (hasVertexAlpha && !DRAW_CACHE_MODEL_WIREFRAME) enableVertexAlpha(materials[0]);
       const mesh = new THREE.Mesh(geometry, materials.length > 1 ? materials : materials[0]);`;
-const code=patchOcellusBossAlpha(fixture).replace("payload.indices!","payload.indices").replace("new Set<number>()","new Set()");
+const code=patchOcellusBossAlpha(fixture).replace("payload.indices!","payload.indices").replace("new Set<number>()","new Set()").replace("indices:readonly number[],possibleAlpha:readonly boolean[]","indices,possibleAlpha").replace("const opaque:number[]=[],alpha:number[]=[];","const opaque=[],alpha=[];");
 function run(payload,definitionId=16677,kind="npc"){
  const rawAlphas=payload.alphas;
  const make=()=>({transparent:false,depthWrite:true,clone:make});
  const materials=[make()];
- const geometry={groups:[],clearGroups(){this.groups=[]},addGroup(start,count,materialIndex){this.groups.push({start,count,materialIndex})}};
+ const geometry={groups:[],indices:payload.indices.slice(),setIndex(indices){this.indices=indices},clearGroups(){this.groups=[]},addGroup(start,count,materialIndex){this.groups.push({start,count,materialIndex})}};
  const THREE={Mesh:class{constructor(geometry,material){Object.assign(this,{geometry,material})}}};
  const exec=new Function("payload","rawAlphas","needsVertexAlpha","DRAW_CACHE_MODEL_WIREFRAME","materials","enableVertexAlpha","geometry","THREE",code+";return mesh");
  const mesh=exec.call({reference:{kind,definitionId}},payload,rawAlphas,()=>true,false,materials,m=>m.transparent=true,geometry,THREE);
@@ -18,7 +18,8 @@ function run(payload,definitionId=16677,kind="npc"){
 const base={indices:[0,1,2,3,4,5,6,7,8],alphas:[0,0,0,150,150,150,0,0,0],textureIds:Array(9).fill(-1),animations:{}};
 test("solid boss triangles retain depth and opaque queue; translucent faces blend in original index order",()=>{
  const mesh=run(base);
- assert.deepEqual(mesh.geometry.groups,[{start:0,count:3,materialIndex:0},{start:3,count:3,materialIndex:1},{start:6,count:3,materialIndex:0}]);
+ assert.deepEqual(mesh.geometry.groups,[{start:0,count:6,materialIndex:0},{start:6,count:3,materialIndex:1}]);
+ assert.deepEqual(mesh.geometry.indices,[0,1,2,6,7,8,3,4,5]);
  assert.equal(mesh.material[0].transparent,false);assert.equal(mesh.material[0].depthWrite,true);
  assert.equal(mesh.material[1].transparent,true);assert.equal(mesh.material[1].depthWrite,false);
 });
@@ -32,7 +33,8 @@ test("other actors, animated alpha, textured or mixed triangles retain previous 
 test("player opaque armor is separated but native alpha-capable weapon faces retain their old depth behavior",()=>{
  const payload={...base,alphas:Array(9).fill(0),alphaGroups:[[3,4,5]],animations:{1:{rawFrames:[{types:[5],maps:[[0]],indexFrameIds:[0],x:[16]}]}}};
  const mesh=run(payload,0,"player");
- assert.deepEqual(mesh.geometry.groups,[{start:0,count:3,materialIndex:0},{start:3,count:3,materialIndex:1},{start:6,count:3,materialIndex:0}]);
+ assert.deepEqual(mesh.geometry.groups,[{start:0,count:6,materialIndex:0},{start:6,count:3,materialIndex:1}]);
+ assert.deepEqual(mesh.geometry.indices,[0,1,2,6,7,8,3,4,5]);
  assert.equal(mesh.material[0].transparent,false);assert.equal(mesh.material[0].depthWrite,true);
  assert.equal(mesh.material[1].transparent,true);assert.equal(mesh.material[1].depthWrite,true);
  const textured=run({...payload,textureIds:[59,...base.textureIds.slice(1)]},0,"player");
@@ -59,4 +61,16 @@ test("Rift alpha pass only targets native NPC 16678, and does not rewrite equal 
  assert.match(patched,/if\(splitBossAlpha\|\|splitRiftAlpha\)translucent.depthWrite=false/);
  assert.match(patched,/old.length!==runs.length/);
  assert.throws(()=>patchOcellusRiftAlpha(patched),/anchor changed/);
+});
+
+test("stable fixed actor partition preserves the exact triangle order inside both queues",()=>{
+ const indices=[3,4,5,0,1,2,9,10,11,6,7,8];
+ const flags=[false,false,false,true,false,false,false,false,false,true,true,true];
+ assert.deepEqual(stableActorQueues(indices,flags),{indices:[0,1,2,6,7,8,3,4,5,9,10,11],opaqueCount:6,alphaCount:6});
+ assert.equal(stableActorQueues([0,1,99],flags),null);
+ assert.equal(stableActorQueues([0,1,2],flags),null);
+ assert.equal(stableActorQueues([0,1],flags),null);
+ const patched=patchOcellusRiftAlpha(patchOcellusBossAlpha(fixture)+"\n        // MeshBasicMaterial uses the cache's baked colours; posed normals are unused.");
+ assert.match(patched,/if\(\(splitBossAlpha\|\|splitPlayerAlpha\)&&geometry.groups.length>2\)/);
+ assert.match(patched,/const splitActorAlpha=splitBossAlpha\|\|splitPlayerAlpha\|\|splitRiftAlpha;/);
 });
