@@ -80,15 +80,46 @@ export function verifyBlowpipeHealing(){
  return cases.length;
 }
 
+
+/** Use the selected ranged style for the existing effective-level formulas.
+ * Both normal attacks and Toxic Siphon pass through this base method. */
+export function patchRangedStyleBonus(source){
+ source=replaceOnce(source,'import { AttackStylesController } from "../AttackStylesController";',
+  'import { AttackStyle, AttackStylesController } from "../AttackStylesController";');
+ return replaceOnce(source,"export class RangedWeapon extends Weapon {",`export class RangedWeapon extends Weapon {
+  override attack(from:Unit,to:Unit,bonuses:AttackBonuses={},options:ProjectileOptions={}):boolean{
+    if(from.type===UnitTypes.PLAYER){
+      bonuses={...bonuses,isAccurate:this.attackStyle()===AttackStyle.ACCURATE};
+    }
+    return super.attack(from,to,bonuses,options);
+  }`);
+}
+/** The Scythe's four UI choices must determine damage type and accuracy.
+ * Strength style is already read by the SDK's melee strength calculator. */
+export function patchScytheStyleBonus(source){
+ const anchor="  override attack(from: Unit, to: Unit, bonuses: AttackBonuses) {";
+ return replaceOnce(source,anchor,anchor+`
+    if(from instanceof Player){
+      const style=this.attackStyle();
+      bonuses={...bonuses,
+        attackStyle:style===AttackStyle.AGGRESSIVECRUSH?"crush":"slash",
+        styleBonus:style===AttackStyle.REAP?3:0,
+      };
+    }`);
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const dir=process.argv[2];if(!dir)throw Error("Expected pinned SDK weapon directory");
  for(const weapon of ["TwistedBow","Blowpipe","ScytheOfVitur"]){
   const path=dir+"/"+weapon+".ts",source=readFileSync(path,"utf8");
   let patched=weapon==="ScytheOfVitur"?patchScytheTargets(source):patchRangedSpeed(source,weapon);
+  if(weapon==="ScytheOfVitur")patched=patchScytheStyleBonus(patched);
   if(weapon==="Blowpipe"){
    patched=patchBlowpipeHealing(patched);
    console.log("Ocellus Blowpipe heal fixture: "+verifyBlowpipeHealing()+" checks passed");
   }
   writeFileSync(path,patched);
  }
+ const rangedPath=dir+"/../../sdk/weapons/RangedWeapon.ts";
+ writeFileSync(rangedPath,patchRangedStyleBonus(readFileSync(rangedPath,"utf8")));
 }
