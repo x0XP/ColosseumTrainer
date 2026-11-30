@@ -54,3 +54,16 @@ test("cue hook uses the unpaused draw's actual world fraction and leaves non-Oce
  world.isPaused=true;run.call(world,550,{tickMs:600},v);assert.deepEqual(calls,[.4,"draw","draw"]);
  assert.throws(()=>patchOcellusCueClock(""),/anchor changed/);
 });
+
+import {patchOcellusAttemptReset} from "./patch-ocellus-world.mjs";
+
+test("attempt reset clears stale projectile graphics and XP overlay before new actors",()=>{
+ const source='import { DelayedAction } from "./DelayedAction";\n    DelayedAction.reset();\n    this.initialiseRegion();';
+ const run=new Function("DelayedAction","XpDropController",patchOcellusAttemptReset(source).replace(/^import .*$/gm,""));
+ const calls=[];
+ const xp={drops:[{skill:"range",xp:100}],lastDropSkill:"range",startupTimeout(){calls.push("timeout");}};
+ const region={projectileGraphics:[{old:true}],initialiseRegion(){assert.deepEqual(this.projectileGraphics,[]);assert.equal(xp.lastDropSkill,null);calls.push("init");}};
+ run.call(region,{reset(){calls.push("actions");}},{controller:xp});
+ assert.deepEqual(xp.drops,[{},{},{},{}]);assert.deepEqual(calls,["actions","timeout","init"]);
+ assert.throws(()=>patchOcellusAttemptReset(""),/anchor changed/);
+});
