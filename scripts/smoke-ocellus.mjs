@@ -6,6 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import {gunzipSync} from "node:zlib";
 import {validateSceneryRaster,verifySceneryRaster} from "./ocellus-scenery-pixel-proof.mjs";
 import {EXPLOSION_FRAME_LENGTHS} from "./audit-ocellus-spot-assets.mjs";
 
@@ -19,6 +20,16 @@ for (const id of [62357, 62739]) {
   if (!asset || !manifest.references?.["model:" + id]?.includes("model-" + id)) throw new Error("Native censer fixture model missing: " + id);
   if (!fs.statSync(path.join(root,"osrs-assets",asset.file)).size) throw new Error("Empty native fixture asset: " + id);
 }
+// Verify the glow anchor against the actual packaged native model, not a
+// screenshot-dependent estimate. The OSRB envelope precedes gzip JSON.
+const censerBytes=fs.readFileSync(path.join(root,"osrs-assets",manifest.assets["model-62739"].file));
+if(censerBytes.subarray(0,4).toString()!=="OSRB")throw Error("Unknown native censer asset envelope");
+const censerPayload=JSON.parse(gunzipSync(censerBytes.subarray(8)).toString("utf8"));
+const upperFlame=[];
+for(let i=0;i<censerPayload.positions.length;i+=3)if(censerPayload.positions[i+1]>1.8)upperFlame.push(censerPayload.positions.slice(i,i+3));
+const flameBounds=[0,1,2].map(axis=>[Math.min(...upperFlame.map(p=>p[axis])),Math.max(...upperFlame.map(p=>p[axis]))]);
+if(upperFlame.length!==124||JSON.stringify(flameBounds)!==JSON.stringify([[-.4609375,.4609375],[1.921875,2.484375],[-.0625,.046875]]))
+  throw Error("Native censer flame bounds changed: "+JSON.stringify(flameBounds));
 for (const frame of [11, 15, 16]) {
   if (!fs.statSync(path.join(root, "osrs-assets", "sprites", "440-" + frame + ".png")).size)
     throw new Error("Ocellus overhead sprite is empty: 440-" + frame);
@@ -1123,6 +1134,8 @@ try {
             Math.abs(bounds.radius-centres[0].radius)<1e-5&&
             bounds.center.toArray().every((v,i)=>Math.abs(v-centres[0].centre[i])<1e-5)};
       }),
+      glow:(()=>{const g=region.entities.map(e=>e.cachedModel?.root?.getObjectByName?.("ocellus-native-censer-glow")).find(Boolean);
+        return g?{position:g.position.toArray(),visible:g.visible}:null;})(),
       sceneryPasses:region.entities.flatMap(entity=>{
         const m=entity.cachedModel,id=m?.reference?.modelId;
         if(![62440,62357,62739,62508].includes(id)||!m?.pool?.frames?.length)return [];
@@ -1131,6 +1144,9 @@ try {
       })};
   })()`,returnByValue:true});
   const fragmentStart=fragmentAtStart.result?.value;
+  const glow=fragmentStart?.glow;
+  if(!glow?.visible||glow.position?.length!==3||glow.position.some((v,i)=>Math.abs(v-[8.5078125,2.213125,7.5][i])>1e-6))
+    throw Error("Native censer glow failed recovered flame placement: "+JSON.stringify(glow));
   if(!fragmentStart||!fragmentStart.loop||fragmentStart.slot<0||!Number.isFinite(fragmentStart.elapsed)||fragmentStart.elapsed<.64||!fragmentStart.drawCounts?.length||fragmentStart.drawCounts.some(n=>n!==fragmentStart.expectedCount)||fragmentStart.normalAttributes!==0||!fragmentStart.warmClaim)throw Error("Native outer fragment continuous loop not active: "+JSON.stringify(fragmentStart));
   const validPass=p=>Number.isInteger(p.triangles)&&p.triangles>0&&p.depthWrite===!p.transparent;
   const allocations=fragmentStart.allocation??[];
