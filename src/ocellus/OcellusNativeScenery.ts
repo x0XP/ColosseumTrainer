@@ -46,9 +46,10 @@ export function nativeSceneryAge(tick:number,progress:number):number{
  * bowl or lower translucent flame base. Transform into the SDK basis.
  * This anchors the presentation glow; the native animated model is intact. */
 export const NATIVE_CENSER_FLAME_CENTRE={x:0,y:2.203125,z:-.0078125} as const;
-export function censerGlowAnchor(fixture:NativeFixture){
+export type CenserPoint=Readonly<{x:number;y:number;z:number}>;
+export function censerGlowAnchor(fixture:NativeFixture,centre:CenserPoint=NATIVE_CENSER_FLAME_CENTRE){
  const rotation=fixtureRotation(fixture)+Math.PI/2;
- const {x,y,z}=NATIVE_CENSER_FLAME_CENTRE;
+ const {x,y,z}=centre;
  return {x:fixture.tile.x+.5+x*Math.cos(rotation)+z*Math.sin(rotation),
   y:fixtureHeight(fixture)+y,
   z:fixture.tile.y-.5-x*Math.sin(rotation)+z*Math.cos(rotation)};
