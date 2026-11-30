@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { cliffLipDistances } from "./OcellusCliffLip";
 import { floorLighting } from "./OcellusFloorLighting";
-import { bossShadowLift, flameGlowScale, SHADOW_PADDING_TILES, SHADOW_RAY_X, SHADOW_RAY_Z, stoneGrade, cliffFacetExposure, rimReflectionPixels, environmentLightAt, fragmentLight, playerContactPosition, nativeRockHeightAssignment } from "./OcellusArenaLighting";
+import { bossShadowLift, bossDeathShadow, flameGlowScale, SHADOW_PADDING_TILES, SHADOW_RAY_X, SHADOW_RAY_Z, stoneGrade, cliffFacetExposure, rimReflectionPixels, environmentLightAt, fragmentLight, playerContactPosition, nativeRockHeightAssignment } from "./OcellusArenaLighting";
 import { starfieldLevels } from "./OcellusStarfield";
 import {
   CacheRenderInstancedModel, CacheRenderReferences,
@@ -11,6 +11,7 @@ import type { Location3, Model, Region } from "osrs-sdk";
 import { BOARD_WIDTH, BOARD_HEIGHT, FLOOR_TILES, HOLE_TILES, BOSS_ANCHOR, bossVisibleAt, inNearSquare } from "./Phase4Rules";
 import type { Tile } from "./Phase4Rules";
 import type { OcellusView } from "./OcellusRegion";
+import {OCELLUS_DEATH_CYCLES} from "./OcellusPresentation";
 import { effectCue, orbDepartureCue, nativeEffectPlaybackAt } from "./OcellusVisualCues";
 import type { EffectLayer } from "./OcellusVisualCues";
 import { cliffBoundarySegments, insetCliffBoundary, voidSurfaceTriangles, voidRimVertices, nativeVoidUv, stoneSurfaceTriangles, voidRimSegments } from "./OcellusArenaTopology";
@@ -532,12 +533,14 @@ class ArenaModel implements Model {
     if (this.root.parent !== scene) scene.add(this.root);
     const state = this.read();
     this.root.visible = visible;
-    this.bossShadow.visible = state.bossHp>0 && bossVisibleAt(state.frame);
-    const lift=bossShadowLift(state.frame.stage,state.frame.offset,progress);
-    this.bossShadow.position.y=state.frame.stage==="inner-void"?EDGE+.0005:NATIVE_FLOOR_Y+.002;
-    this.bossShadow.material.opacity=.46-.29*lift;
-    this.bossShadow.scale.set(1.18+.28*lift,.83+.22*lift,1);
     const visualTick=this.readTick();
+    const deathAge=visualTick-state.frame.tick+Math.max(0,Math.min(1,Number.isFinite(progress)?progress:0));
+    const shadowStrength=state.bossHp>0?1:state.result?0:bossDeathShadow(deathAge,OCELLUS_DEATH_CYCLES);
+    this.bossShadow.visible = shadowStrength>0 && bossVisibleAt(state.frame);
+    const lift=bossShadowLift(state.frame.stage,state.frame.offset,state.bossHp>0?progress:0);
+    this.bossShadow.position.y=state.frame.stage==="inner-void"?EDGE+.0005:NATIVE_FLOOR_Y+.002;
+    this.bossShadow.material.opacity=(.46-.29*lift)*shadowStrength;
+    this.bossShadow.scale.set(1.18+.28*lift,.83+.22*lift,1);
     const light=environmentLightAt(state.frame.stage,visualTick,progress);
     const sceneryTick=this.readSceneryTick();
     const flame=environmentLightAt("lead-in",sceneryTick,progress).flame;
