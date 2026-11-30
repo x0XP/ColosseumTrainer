@@ -179,16 +179,21 @@ test("native scene geometry diagnostics count actual submitted attributes and in
  lip.array[0]=NaN;assert.equal(run.call(state)[0].finite,false);
 });
 
-test("decoded native maps upload once, including hidden layers, without rendering or modifying scene visibility",()=>{
+test("decoded native maps and shader-only textures upload once without changing visibility",()=>{
  const anchor="    await this.renderer.compileAsync(this.scene, this.camera);";
  const source=patchOcellusTextureWarmup(anchor);
- const code=source.slice(0,source.indexOf("    if(ocellusViewportDiagnostics())")).replace("new Set<THREE.Texture>()","new Set()").replace("material as THREE.MeshBasicMaterial","material");
- const THREE={Mesh:class{constructor(material){this.material=material;this.visible=false;}}};
- const map={image:{width:128}},second={image:{width:896}},empty={};
- const hidden=new THREE.Mesh([{map},{map:second}]),root={traverse(fn){fn(hidden);fn(new THREE.Mesh({map}));fn(new THREE.Mesh({map:empty}));}};
+ const code=source.slice(0,source.indexOf("    if(ocellusViewportDiagnostics())"))
+  .replaceAll("new Set<THREE.Texture>()","new Set()").replace("map:THREE.Texture|undefined","map").replace("material as THREE.MeshBasicMaterial","material");
+ class Texture{constructor(image){this.image=image;}}
+ class Mesh{constructor(material){this.material=material;this.visible=false;}}
+ class Sprite extends Mesh{}
+ const THREE={Mesh,Sprite,Texture};
+ const map=new Texture({width:128}),second=new Texture({width:896}),shadow=new Texture({width:864}),rim=new Texture({width:216}),spriteMap=new Texture({width:64}),empty=new Texture();
+ const hidden=new Mesh([{map},{map:second}]),root={userData:{ocellusWarmTextures:[shadow,rim,empty,map]},traverse(fn){fn(this);fn(hidden);fn(new Mesh({map}));fn(new Mesh({map:empty}));fn(new Sprite({map:spriteMap}));}};
  const warmed=[];
- new Function("THREE","preloadedRoots",code).call({renderer:{initTexture:map=>warmed.push(map)}},THREE,[root,root]);
- assert.deepEqual(warmed,[map,second]);assert.equal(hidden.visible,false);
+ const counts=new Function("THREE","preloadedRoots",code+"\nreturn [warmedTextures.size,shaderTextures.size];").call({renderer:{initTexture:map=>warmed.push(map)}},THREE,[root,root]);
+ assert.deepEqual(warmed,[shadow,rim,map,second,spriteMap]);
+ assert.deepEqual(counts,[5,3]);assert.equal(hidden.visible,false);
  assert.throws(()=>patchOcellusTextureWarmup("invalid"),/anchor changed/);
 });
 
