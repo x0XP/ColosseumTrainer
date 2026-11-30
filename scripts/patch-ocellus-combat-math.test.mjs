@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalHitChance,successfulDamage,twistedBowPercent,patchWeaponMath,patchRangedMath,patchTwistedBowMath,patchDefenderStyle,patchMeleeDefence,patchRangedDefence,prayerDefenceLevels,patchMagicDefence,patchPrayerDefenceHelper} from "./patch-ocellus-combat-math.mjs";
+import {normalHitChance,successfulDamage,twistedBowPercent,patchWeaponMath,patchRangedMath,patchTwistedBowMath,patchDefenderStyle,patchMeleeDefence,patchRangedDefence,prayerDefenceLevels,patchMagicDefence,patchPrayerDefenceHelper,patchMagicOffence,patchShadowCap,magicPrayerDamagePercent} from "./patch-ocellus-combat-math.mjs";
 
 test("normal hit chance matches enumeration of every inclusive attack/defence pair",()=>{
  for(let attack=0;attack<=25;attack++)for(let defence=0;defence<=25;defence++){
@@ -115,4 +115,32 @@ test("magic defence uses independently rounded 70/30 levels and preserves NPC ca
  assert.equal(roll.call(ctx,target,1,{PLAYER:1}),10100);
  assert.equal(roll.call(ctx,{...target,prayers:["Augury"]},1.25,{PLAYER:1}),12300);
  assert.equal(roll.call(ctx,{...target,type:2},1,{PLAYER:1}),10800);
+});
+
+test("magic damage prayers are added after equipment scaling and Augury boosts accuracy 25%",()=>{
+ const source=`export class MagicWeapon extends Weapon {
+  _magicLevel(magicPrayer){
+    let prayerMultiplier=1;
+    if(false){} else if (magicPrayer.name === "Augury") {
+        prayerMultiplier = 1.2;
+    }
+    return prayerMultiplier;
+  }
+  _maxHit(from,to,bonuses){
+    return Math.floor(this._baseSpellDamage(from, to, bonuses) * this._magicDamageBonusMultiplier(from, to, bonuses));
+  }
+ }`;
+ const body=patchMagicOffence(source).replace("export class","class").replace("name:string|undefined","name");
+ const W=new Function("Weapon","UnitTypes",body+"\nreturn MagicWeapon;")(class {},{PLAYER:1});
+ const w=new W();w._baseSpellDamage=()=>50;w._magicDamageBonusMultiplier=()=>1.3;
+ for(const [name,expected] of [[undefined,65],["Mystic Lore",65],["Mystic Might",66],["Augury",67]])assert.equal(w._maxHit({type:1},{},{effectivePrayers:{magic:{name}}}),expected);
+ assert.equal(w._maxHit({type:2},{},{effectivePrayers:{magic:{name:"Augury"}}}),65);
+ assert.equal(w._magicLevel({name:"Augury"}),1.25);
+});
+test("Shadow triples only equipment damage, capped at 100% before prayer",()=>{
+ const source="return (from.bonuses.other.magicDamage - 1.0) * TUMEKEN_MULTIPLIER + 1.0;";
+ const scale=new Function("from","TUMEKEN_MULTIPLIER",patchShadowCap(source));
+ assert.ok(Math.abs(scale({bonuses:{other:{magicDamage:1.2}}},3)-1.6)<1e-12);
+ assert.equal(scale({bonuses:{other:{magicDamage:1.5}}},3),2);
+ assert.equal(scale({bonuses:{other:{magicDamage:1}}},3),1);
 });
