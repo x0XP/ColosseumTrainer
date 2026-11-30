@@ -1096,7 +1096,8 @@ try {
         const expected=(sceneryTick+Math.max(0,Math.min(1,progress)))*.6;
         const prior=samples.find(s=>s.tick===tick&&s.tile.x===tile.x&&s.tile.y===tile.y&&s.visible===visible);
         if(!prior&&samples.length<400)samples.push({tick,sceneryTick,stage,progress,tile,visible,
-          age:this.pool?.loopElapsed,expected,frame:this.currentFrame,frameCount:this.pool?.frames?.length,slot:this.slot});
+          age:this.pool?.loopElapsed,expected,frame:this.currentFrame,frameCount:this.pool?.frames?.length,slot:this.slot,
+          reflection:r.entities.find(e=>e.cachedModel?.root?.name==="ocellus-arena")?.cachedModel?.lights?.holeReflection?.value});
       };
     }
     return {armed:true};
@@ -1180,7 +1181,7 @@ try {
     glow.position?.length!==3||glow.expected?.length!==3||glow.position.some((v,i)=>Math.abs(v-glow.expected[i])>1e-6))
     throw Error("Native censer glow failed recovered flame placement: "+JSON.stringify(glow));
   if(glow.lightingPosition?.length!==3||glow.lightingPosition.some((v,i)=>!Number.isFinite(v)||Math.abs(v-glow.position[i]-(i===1?.49:0))>1e-6)||
-     glow.litSurfaces?.length!==2||glow.litSurfaces.some(key=>key!=="ocellus-stone-lighting-v4"))
+     glow.litSurfaces?.length!==2||glow.litSurfaces.some(key=>key!=="ocellus-stone-lighting-v5"))
     throw Error("Native censer stone illumination does not follow posed flame: "+JSON.stringify(glow));
   const shadows=glow.shadowChannels;
   if(!shadows?.raw||shadows.width!==864||shadows.height!==816||shadows.length!==864*816*4||
@@ -1239,8 +1240,8 @@ try {
   const tileKey=s=>s.tile.x+":"+s.tile.y;
   if(!holeProof?.sameActors||new Set(hidden.map(tileKey)).size!==3||new Set(revealed.map(tileKey)).size!==3||
      new Set(hidden.map(s=>s.tick)).size<2||
-     hidden.some(s=>s.visible||s.frame!==-1)||
-     revealed.some(s=>!s.visible||!Number.isInteger(s.frame)||s.frame<0||s.frame>=s.frameCount)||
+     hidden.some(s=>s.visible||s.frame!==-1||s.reflection!==0)||
+     revealed.some(s=>!s.visible||!Number.isInteger(s.frame)||s.frame<0||s.frame>=s.frameCount||s.reflection!==.36)||
      [...hidden,...revealed].some(s=>!Number.isFinite(s.age)||Math.abs(s.age-s.expected)>1e-6))
     throw Error("Native permanent void animation failed hidden/revealed clock proof: "+JSON.stringify(holeProof));
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-hole-clock-proof.json"),JSON.stringify(holeProof,null,2)+"\n");
