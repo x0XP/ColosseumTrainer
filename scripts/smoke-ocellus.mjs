@@ -9,6 +9,7 @@ import path from "node:path";
 import {gunzipSync} from "node:zlib";
 import {validateSceneryRaster,verifySceneryRaster,verifyFlameRaster} from "./ocellus-scenery-pixel-proof.mjs";
 import {EXPLOSION_FRAME_LENGTHS} from "./audit-ocellus-spot-assets.mjs";
+import {partitionAttachedAlpha} from "./patch-ocellus-attached-textures.mjs";
 import {summarizeFrameBenchmark} from "./ocellus-frame-benchmark.mjs";
 
 const root = path.resolve("dist");
@@ -906,7 +907,11 @@ try {
     });
     const p=placement[0]??[];
     const worldPlacement=p.length===3?[p[2]*scale,p[1]*scale,-p[0]*scale]:null;
+    const indices=geometry.getIndex().array;
+    const queue=transparent=>geometry.groups.filter(g=>materials[g.materialIndex]?.transparent===transparent)
+      .flatMap(g=>Array.from(indices.subarray(g.start,g.start+g.count)));
     return {id:mesh.userData.spotAnimId,coreVertices,coreMismatch,scale,worldPlacement,textureTriangles:textured.reduce((n,g)=>n+g.count/3,0),
+      opaqueIndices:queue(false),alphaIndices:queue(true),
       drawRuns:geometry.groups.length,textureRuns,opaque,alphaTriangles:geometry.groups.reduce((n,g)=>n+g.count/3,0)-opaque,uvs:geometry.getAttribute("uv")?.count,
       depthPasses:geometry.groups.every(g=>{const m=materials[g.materialIndex];return !!m&&m.depthWrite===!m.transparent;}),
       vertices:geometry.getAttribute("position")?.count,alphaItemSize:alpha?.itemSize,
@@ -917,8 +922,23 @@ try {
       culled:mesh.frustumCulled};
   })()`,returnByValue:true});
   const materialProof=materialProbe.result?.value;
-  if(!materialProof||materialProof.coreVertices!==888||materialProof.coreMismatch!==0||materialProof.scale!==83/128||!materialProof.worldPlacement||materialProof.worldPlacement.some((v,i)=>Math.abs(v-[.5,.75,-.25][i])>1e-8)||materialProof.textureTriangles!==144||materialProof.textureRuns!==33||materialProof.drawRuns!==(materialProof.id===4330?80:126)||materialProof.opaque!==(materialProof.id===4330?642:1026)||materialProof.alphaTriangles!==1876-materialProof.opaque||materialProof.uvs!==5628||materialProof.vertices!==5628||materialProof.alphaItemSize!==4||materialProof.textureSize!==128||materialProof.textureColorSpace!=="srgb"||materialProof.textureWrapS!==1000||materialProof.textureWrapT!==1000||materialProof.culled!==false||!materialProof.depthPasses)
+  if(!materialProof||materialProof.coreVertices!==888||materialProof.coreMismatch!==0||materialProof.scale!==83/128||!materialProof.worldPlacement||materialProof.worldPlacement.some((v,i)=>Math.abs(v-[.5,.75,-.25][i])>1e-8)||materialProof.textureTriangles!==144||materialProof.textureRuns!==33||materialProof.drawRuns!==34||materialProof.opaque!==(materialProof.id===4330?642:1026)||materialProof.alphaTriangles!==1876-materialProof.opaque||materialProof.uvs!==5628||materialProof.vertices!==5628||materialProof.alphaItemSize!==4||materialProof.textureSize!==128||materialProof.textureColorSpace!=="srgb"||materialProof.textureWrapS!==1000||materialProof.textureWrapT!==1000||materialProof.culled!==false||!materialProof.depthPasses)
     throw Error("Native transition texture material not attached in browser: "+JSON.stringify(materialProof));
+  const transitionAsset=manifest.assets[manifest.spotAnims[String(materialProof.id)]];
+  const transitionPayload=JSON.parse(gunzipSync(fs.readFileSync(path.join(root,"osrs-assets",transitionAsset.file)).subarray(8)).toString("utf8"));
+  const possible=partitionAttachedAlpha(transitionPayload,transitionPayload.alphas);
+  if(!possible)throw Error("Missing transition opacity audit");
+  const expectedQueues=[[],[]];
+  for(let i=0;i<transitionPayload.indices.length;i+=3){
+    const triangle=transitionPayload.indices.slice(i,i+3);
+    expectedQueues[triangle.some(v=>possible[v])?1:0].push(...triangle);
+  }
+  for(const [i,key] of ["opaqueIndices","alphaIndices"].entries()){
+    if(materialProof[key].length!==expectedQueues[i].length||materialProof[key].some((v,j)=>v!==expectedQueues[i][j]))
+      throw Error("Native transition consolidated queue changed triangle order: "+key);
+    delete materialProof[key];
+  }
+  materialProof.queueOrderVerified=true;
   console.log("Native transition material verified: "+JSON.stringify(materialProof));
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","transition-material-proof.json"),JSON.stringify(materialProof,null,2)+"\n");
   const specialShot = await call("Page.captureScreenshot", {
