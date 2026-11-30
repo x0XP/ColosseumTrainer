@@ -1,5 +1,5 @@
 import type { AttackStyle, PhaseFrame } from "./Phase4Rules";
-import { specialStyle } from "./Phase4Rules";
+import { bossOverheadAt, specialStyle } from "./Phase4Rules";
 
 /** Original cache 2746 animation frames and server-triggered sound effects.
  * Delays are fractions of a 600ms RuneScape tick, measured from fight footage.
@@ -110,3 +110,9 @@ export function riftBurstVisual(effects: readonly Readonly<{ kind: string }>[]):
  * gain is not published; use a conservative 2x trainer-only gain relative
  * to other cues, preserving the native waveform and both audio toggles. */
 export function areaCueVolume(id:number):number {return id===12638?0.2:0.1;}
+
+/** The mechanic frame is deliberately frozen during victory. Do not
+ * report its obsolete combat prayer as an active overhead on a dead boss. */
+export function displayedBossOverhead(frame:PhaseFrame,hp:number):ReturnType<typeof bossOverheadAt>{
+ return hp>0?bossOverheadAt(frame):"None";
+}
