@@ -1,4 +1,5 @@
 import {validateNativeArenaMesh} from "./OcellusNativeMesh";
+import {censerStandShadowPositions} from "./OcellusNativeScenery";
 /** Immutable CPU-side asset data can be reused between attempts. GPU meshes
  * remain owned and disposed by their respective arena instances. */
 export function createArenaAssetCache<T>(load: (url: string) => Promise<T>): (url: string) => Promise<T> {
@@ -96,4 +97,17 @@ export function validateNativeSurrounding(data:any):{positions:number[];vertexCo
 export const loadNativeSurrounding=createArenaAssetCache(async(url:string)=>{
  const response=await fetch(url);if(!response.ok)throw Error("Native surrounding request failed: "+response.status);
  return validateNativeSurrounding(await response.json());
+});
+
+/** Combined immutable receiver-space shadow source is prepared once.
+ * Existing floorLighting cache can reuse its raster across attempts. */
+export const loadArenaShadowPositions=createArenaAssetCache(async(url:string)=>{
+ const [curb,response]=await Promise.all([loadArenaJson("ocellus-native-curb.json"),fetch(url)]);
+ if(!response.ok)throw Error("Native censer shadow asset request failed: "+response.status);
+ const data=await response.json();
+ if(data?.cache!==2746||data.square!==16472||data.object!==62894||data.model!==62357||
+  !Array.isArray(data.positions)||data.positions.length!==568*9||
+  !data.positions.every((v:number,i:number)=>Number.isFinite(v)&&(i%3===1?v>=0&&v<=1.203125:Math.abs(v)<=2)))
+  throw Error("Invalid native censer shadow asset");
+ return [...curb.positions,...censerStandShadowPositions(data.positions)];
 });
