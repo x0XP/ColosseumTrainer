@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {patchOcellusLandingCap,verifyOcellusLaunchCap} from "./patch-ocellus-landing-cap.mjs";
+import {patchOcellusLandingCap,verifyOcellusLaunchCap,verifyOcellusCanceledHits} from "./patch-ocellus-landing-cap.mjs";
 import {verifyBlowpipeHealing} from "./patch-ocellus-weapons.mjs";
 
 // Exercise actual insertion relative to the queue's hit processing and
@@ -55,4 +55,9 @@ test("ordinary Ocellus damage retains the raw roll across both launch caps",()=>
 });
 test("Toxic Siphon never reduces existing lifeforce overheal",()=>{
  assert.equal(verifyBlowpipeHealing(),8);
+});
+
+
+test("canceled hits cannot invoke impact callbacks or occupy hitsplat slots",()=>{
+ assert.equal(verifyOcellusCanceledHits(),9);
 });
