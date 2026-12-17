@@ -632,6 +632,38 @@ try {
   const fractional=interpolatedMap.result?.value;
   if(fractional?.player?.join(",")!=="255,255,255,255"||(fractional.visible&&fractional.marker.join(",")!=="255,255,0,255"))throw Error("Fractional minimap mismatch: "+JSON.stringify(fractional));
   console.log("Interpolated player minimap pixels verified: "+JSON.stringify(fractional));
+  const fragmentRaster=await call("Runtime.evaluate",{expression:`(() => {
+    const region=window.__ocellusSmokeRegion;
+    const base=region.getSnapshot();
+    const at={x:5,y:5},scale=48;
+    const tile=[...region.entities].find(entity=>entity.omitFromOcellus3d&&entity.location.x===at.x&&entity.location.y===at.y);
+    if(!tile)return null;
+    const fragment={void:"inner",tile:at,createdAt:12,maturesAt:24,expiresAt:36,picked:false,claimAt:null};
+    const ctx=new OffscreenCanvas(14*scale,13*scale).getContext("2d");
+    const draw=(tick,progress,orbs,departingOrbs)=>{
+      region.view={...base,frame:{...base.frame,tick,stage:"inner-void",events:[]},marks:[],orbs,departingOrbs};
+      ctx.clearRect(0,0,14*scale,13*scale);
+      tile.draw(progress,ctx,at,scale);
+      const pixels=ctx.getImageData(at.x*scale,at.y*scale,scale,scale).data;
+      let painted=0;
+      for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0)painted++;
+      return {painted,center:pixels[(scale/2*scale+scale/2)*4+3]};
+    };
+    try{
+      return {
+        forming:draw(18,.5,[fragment],[]),
+        ready:draw(24,0,[fragment],[]),
+        leaving:draw(26,.5,[],[{...fragment,picked:true,claimAt:25}]),
+        gone:draw(27,0,[],[]),
+      };
+    }finally{region.view=base;}
+  })()`,returnByValue:true});
+  const symbols=fragmentRaster.result?.value;
+  if(!symbols||symbols.forming.painted<10||symbols.forming.center!==0||symbols.ready.center!==255||
+     symbols.ready.painted<=symbols.forming.painted||symbols.leaving.painted<10||symbols.leaving.center!==0||symbols.gone.painted!==0)
+    throw Error("Phase 4 top-down fragment cues lost their visible state: "+JSON.stringify(symbols??fragmentRaster.exceptionDetails));
+  console.log("Ocellus top-down fragment raster verified: "+JSON.stringify(symbols));
+
   if (nativeFloorStatus !== 200) throw new Error("Original floor texture not loaded by Chromium: "+nativeFloorStatus);
   console.log("Original Ocellus floor texture loaded: "+floorProof.pixels+" pixels, "+floorProof.extendedPixels+" edge-extension pixels");
   // Read the actual generated textures in Chromium. The masked artwork
@@ -769,8 +801,23 @@ try {
         // display an impossible destroyed/spawned ratio.
         region.sim.stats.riftsSpawned += 2;
         window.__ocellusSmokeRifts = { animations, detonated, killed };
-        killed.currentStats.hitpoint = 0;
-        return JSON.stringify({ animations, detonationCountdown, detonationRemoved });
+        const ctx=new OffscreenCanvas(100,16).getContext("2d");
+        ctx.translate(50,0);
+        const currentView=region.getSnapshot();
+        const read=(rift,tick)=>{
+          region.view={...currentView,frame:{...currentView.frame,tick}};
+          ctx.clearRect(-50,0,100,16);
+          rift.drawHPBar(ctx,30,0);
+          return [2,7].map(y=>[...ctx.getImageData(50,y,1,1).data]);
+        };
+        let hud;
+        try {
+          const tick=detonated.burstAt;
+          const live=read(killed,tick),burst=read(detonated,tick),after=read(detonated,tick+1);
+          killed.currentStats.hitpoint=0;
+          hud={live,burst,after,killed:read(killed,tick)};
+        } finally { region.view=currentView; }
+        return JSON.stringify({ animations, detonationCountdown, detonationRemoved,hud });
       } finally {
         region.addMob = addMob;
       }
@@ -784,6 +831,12 @@ try {
       !firstRift.animations?.some(({ rift, id }) => rift === 9001 && id === 14898) ||
       !firstRift.animations?.some(({ rift, id }) => rift === 9002 && id === 14896))
     throw new Error("Ocellus Rift spawn/detonation sequence failed: " + JSON.stringify(firstRift));
+  const riftHud=firstRift.hud,clear="0,0,0,0";
+  if(riftHud?.live[0].join()!=="0,255,0,255"||riftHud.burst[0].join()!==clear||
+     riftHud.burst[1].join()!=="224,192,32,255"||
+     [...riftHud.after,...riftHud.killed].some(pixel=>pixel.join()!==clear))
+    throw Error("Rift health or charge persisted beyond its visual lifetime: "+JSON.stringify(riftHud));
+  console.log("Ocellus Rift HUD raster verified: "+JSON.stringify(riftHud));
   let killedRiftDeath = false;
   for (let attempt = 0; attempt < 22; attempt++) {
     await sleep(200);

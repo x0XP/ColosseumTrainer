@@ -26,7 +26,8 @@ import type { HitsplatSlot } from "./OcellusHitsplatSlots";
 import { OcellusSpotEffect } from "./OcellusSpotEffects";
 import { floorLayersAt, drawOcellusFloorMarkers, drawOcellusGround } from "./OcellusStone";
 import { drawNativeOverheadIcon, drawRiftChargeBar, drawNativeNpcHealth } from "./OcellusNpcHud";
-import { specialTellSpotId,fragmentVisibleAt,terminalFloorMarkerVisible,explosionMarkerAt } from "./OcellusVisualCues";
+import { specialTellSpotId,fragmentMarkerAt,explosionMarkerAt } from "./OcellusVisualCues";
+import {environmentLightAt} from "./OcellusArenaLighting";
 import {OcellusCueClock} from "./OcellusCueClock";
 import {preloadOcellusServerSounds} from "./OcellusAudio";
 import { presentationAt, OCELLUS_DEATH_TICKS, OCELLUS_VICTORY_COUNTDOWN, OCELLUS_DEATH_EFFECTS, RIFT_CHARGE_TICKS, RIFT_DESPAWN_TICKS, RIFT_DETONATE_COUNTDOWN, riftBurstVisual, areaCueVolume, visualTickAt, sceneryTickAt } from "./OcellusPresentation";
@@ -90,13 +91,11 @@ class FloorTile extends Entity {
   override get color() { return "#4d5849"; }
   override create3dModel() { return new FloorTileModel(this.location); }
   override draw(_tickPercent: number, ctx: OffscreenCanvasRenderingContext2D, _offset = {x: 0,y: 0}, scale = 1) {
-    const state=(this.region as OcellusRegion).getSnapshot();
-    const visualTick=(this.region as OcellusRegion).getVisualTick();
-    const explosion=explosionMarkerAt(state,visualTick,_tickPercent);
-    const marks=explosion?[explosion]:[];
-    const visibleOrbs=state.orbs.filter(o=>fragmentVisibleAt(o,state)&&terminalFloorMarkerVisible(state,o.void==="inner"?"inner-orb":"outer-orb",visualTick,_tickPercent)).map(o=>({tile:o.tile,picked:false}));
-    const visual=floorLayersAt(this.location,state.frame,marks,visibleOrbs);
-    drawOcellusFloorMarkers(ctx,this.location,scale,visual,explosion?.impact??null);
+    const region=this.region as OcellusRegion;
+    const {frame,explosion,fragments}=region.floorMarkers(_tickPercent);
+    const fragment=fragments.find(item=>tilesEqual(this.location,item.tile));
+    const visual=floorLayersAt(this.location,frame,explosion?[explosion]:[],[]);
+    drawOcellusFloorMarkers(ctx,this.location,scale,{...visual,orb:!!fragment},explosion?.impact??null,fragment);
   }
 }
 
@@ -305,7 +304,7 @@ export class OcellusRift extends Mob {
   /** Killed rifts hide their charge immediately. The burst itself has one
    * full-charge frame, even though the logical rift is no longer alive. */
   chargeAgeAt(tick:number):number|null {
-    if(this.burstAt===tick)return RIFT_CHARGE_TICKS;
+    if(this.burstAt!==null)return this.burstAt===tick?RIFT_CHARGE_TICKS:null;
     if(this.dying!==-1||this.currentStats.hitpoint<=0)return null;
     return Math.max(0,tick-this.spawnedAt);
   }
@@ -338,11 +337,15 @@ export class OcellusRift extends Mob {
     scale: number,
     verticalOffset = -(this.size / 2) * scale,
   ) {
-    drawNativeNpcHealth(context,this.healthBarWidth,verticalOffset,this.currentStats.hitpoint,this.stats.hitpoint,this.healthScale);
-    // Game rift charge bar: dark olive backing, yellow charge below green HP.
-    const width = this.healthBarWidth;
     const elapsed=this.chargeAgeAt((this.region as OcellusRegion).getSnapshot().frame.tick);
-    if(elapsed!==null)drawRiftChargeBar(context,width,verticalOffset,elapsed,RIFT_CHARGE_TICKS);
+    if(elapsed===null)return;
+    const width=this.healthBarWidth;
+    // A detonating Rift keeps only its full yellow cue on the burst tick.
+    // Keep rendering the native despawn pose, but no misleading green HP
+    // bar on this now-untargetable actor or empty red bar on a combat kill.
+    if(this.burstAt===null)
+      drawNativeNpcHealth(context,width,verticalOffset,this.currentStats.hitpoint,this.stats.hitpoint,this.healthScale);
+    drawRiftChargeBar(context,width,verticalOffset,elapsed,RIFT_CHARGE_TICKS);
   }
   override get deathAnimationLength() { return RIFT_DESPAWN_TICKS; }
   get attackSpeed() { return 0; }
@@ -475,9 +478,26 @@ export class OcellusRegion extends Region {
   override get height() { return BOARD_HEIGHT; }
   override rightClickActions() { return []; }
   override drawDefaultFloor() { return !Settings.use3dView; }
+  private markerFrame?:{
+    snapshot:OcellusView; tick:number; progress:number;
+    explosion:ReturnType<typeof explosionMarkerAt>;
+    fragments:NonNullable<ReturnType<typeof fragmentMarkerAt>>[];
+  };
+  floorMarkers(progress:number) {
+    const snapshot=this.view,tick=this.getVisualTick();
+    if(!this.markerFrame||this.markerFrame.snapshot!==snapshot||this.markerFrame.tick!==tick||this.markerFrame.progress!==progress){
+      const fragments=(["inner-orb","outer-orb"] as const)
+        .map(layer=>fragmentMarkerAt(snapshot,layer,tick,progress))
+        .filter((marker):marker is NonNullable<typeof marker>=>marker!==null);
+      this.markerFrame={snapshot,tick,progress,explosion:explosionMarkerAt(snapshot,tick,progress),fragments};
+    }
+    return {frame:snapshot.frame,explosion:this.markerFrame.explosion,fragments:this.markerFrame.fragments};
+  }
   override drawWorldBackground(ctx: OffscreenCanvasRenderingContext2D, scale: number) {
-    drawOcellusGround(ctx,scale,this.view.frame.stage,nativeUpperArtwork(),nativeMinimapArtwork(),
-      nativeFloorArtwork(),nativeFloodArtwork(),nativeReliefArtwork());
+    const {stage}=this.view.frame;
+    const rim=environmentLightAt(stage,this.getVisualTick(),this.world?.tickPercent??0);
+    drawOcellusGround(ctx,scale,stage,nativeUpperArtwork(),nativeMinimapArtwork(),
+      nativeFloorArtwork(),nativeFloodArtwork(),nativeReliefArtwork(),rim.inner+rim.outer);
   }
 
   override initialiseRegion() {

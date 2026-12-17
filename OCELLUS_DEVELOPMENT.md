@@ -436,3 +436,12 @@ Seven actor presentation fixtures, death countdown arithmetic and both new smoke
 
 ## 30 November — production compilation recovery and native fragment draw proof
 - Repair a778eb7f compiled both trainers; Chromium passed audio, early encounter, native scenery and permanent hole checks, then failed at the fragment end probe: actual sample was legitimate orb-outer-43:leaving, not mature loop (run 46421287736). Capture real model.draw samples after the initial mature actor proof instead of reading only after slower unrelated pathing and hole checks. Require same instance, slot, key, nondecreasing age and at least .64s elapsed over mature samples; distinguish departure by actual cue key. Restore the original draw method and retain samples in the artifact. Three direct fixture tests passed, covering legitimate departure, replacement, slot/key change and inadequate sampling; add to fast CI. Update browser assertion for new stone shader v8 cache key. No gameplay, geometry or animation changes. New browser result not yet verified.
+
+### Phase 4 cue readability
+
+The top-down renderer now uses the native spot-animation clock for forming,
+ready and departing fragments. It distinguishes the ready fragment with a
+filled marker and shares the 3D void-rim pulse; static rim contours are reused.
+A detonating Void Rift shows only its full charge on the impact tick, then
+retires both HUD bars while its native animation finishes. Destroyed rifts
+retire both bars immediately. Combat rules, camera and Sol are unchanged.
