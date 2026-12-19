@@ -1,6 +1,7 @@
 import { BOARD_WIDTH, BOARD_HEIGHT, FLOOR_TILES, inNearSquare, isHole } from "./Phase4Rules";
 import { floodedDiagonalWalkways, joinedVoidRim, VOID_GLOW_PROFILE, VOID_OUTER_GLOW_RATIO } from "./OcellusArenaTopology";
 import type { Tile, PhaseFrame } from "./Phase4Rules";
+import type { fragmentMarkerAt } from "./OcellusVisualCues";
 
 /**
  * Fallback palette for the brief period before the original floor artwork
@@ -85,15 +86,21 @@ const rimByStage={
  "inner-void":FLOOR_TILES.filter(inNearSquare),
  "outer-void":FLOOR_TILES.filter(t=>!inNearSquare(t)),
 };
-export function drawOcellusVoidRim(ctx:OffscreenCanvasRenderingContext2D,scale:number,stage:PhaseFrame["stage"]):void {
- if(stage!=="inner-void"&&stage!=="outer-void"||!Number.isFinite(scale)||scale<=0)return;
+// The two contours depend only on the immutable arena. Do not rejoin
+// every edge on every frame of the top-down viewport.
+const rimEdges=(tiles:readonly Tile[])=>[VOID_RIM_DEPTH,-VOID_RIM_DEPTH*VOID_OUTER_GLOW_RATIO]
+ .flatMap(depth=>joinedVoidRim(tiles,depth).map(edge=>({edge,depth})));
+const rimContours={"inner-void":rimEdges(rimByStage["inner-void"]),"outer-void":rimEdges(rimByStage["outer-void"])};
+
+export function drawOcellusVoidRim(ctx:OffscreenCanvasRenderingContext2D,scale:number,stage:PhaseFrame["stage"],opacity=1):void {
+ if(stage!=="inner-void"&&stage!=="outer-void"||!Number.isFinite(scale)||scale<=0||!Number.isFinite(opacity)||opacity<=0)return;
  ctx.save();
- for(const depth of [VOID_RIM_DEPTH,-VOID_RIM_DEPTH*VOID_OUTER_GLOW_RATIO])for(const e of joinedVoidRim(rimByStage[stage],depth)){
+ for(const {depth,edge:e} of rimContours[stage]){
    // Convert SDK z coordinates back to the world-space 2D canvas y.
    const a=e.from,b=e.to,c=e.innerTo,d=e.innerFrom;
    const x=(a.x+b.x)*scale/2,y=((a.z+b.z)/2+1)*scale;
    const gradient=ctx.createLinearGradient(x,y,x+e.inward.x*depth*scale,y+e.inward.z*depth*scale);
-   for(const [at,alpha] of VOID_GLOW_PROFILE)gradient.addColorStop(at,VOID_RIM_COLOR+Math.round(alpha*255).toString(16).padStart(2,"0"));
+   for(const [at,alpha] of VOID_GLOW_PROFILE)gradient.addColorStop(at,VOID_RIM_COLOR+Math.round(alpha*Math.min(1,opacity)*255).toString(16).padStart(2,"0"));
    ctx.fillStyle=gradient;
    ctx.beginPath();
    ctx.moveTo(a.x*scale,(a.z+1)*scale);
@@ -122,7 +129,8 @@ export function drawOcellusFloorLayers(ctx:OffscreenCanvasRenderingContext2D,at:
  drawOcellusFloorMarkers(ctx,at,scale,layers);
 }
 /** Draw transient symbols after the shared continuous border. */
-export function drawOcellusFloorMarkers(ctx:OffscreenCanvasRenderingContext2D,at:Tile,scale:number,layers:FloorLayers,impact:number|null=null):void {
+export function drawOcellusFloorMarkers(ctx:OffscreenCanvasRenderingContext2D,at:Tile,scale:number,layers:FloorLayers,impact:number|null=null,
+ fragment?:NonNullable<ReturnType<typeof fragmentMarkerAt>>):void {
  if(!layers.hole&&!layers.mark&&!layers.orb)return;
  const x=(at.x+.5)*scale,y=(at.y+.5)*scale;
  ctx.save();
@@ -145,14 +153,23 @@ export function drawOcellusFloorMarkers(ctx:OffscreenCanvasRenderingContext2D,at
    }
  }
  if(layers.orb){
+   // Keep the filled hexagon specifically for a recoverable fragment.
+   // A fragment still forming or leaving is an open, animated outline.
+   const ready=!fragment||fragment.kind==="ready";
+   const forming=fragment?.kind==="forming";
+   const t=fragment?.phase??0;
+   const radius=ready ? .36 : forming ? .16+.14*t : .36-.15*t;
+   const opacity=ready ? 1 : forming ? .45+.35*t : .9*(1-t);
+   const alpha=Math.round(opacity*255).toString(16).padStart(2,"0");
    ctx.beginPath();
    for(let i=0;i<6;i++){
      const angle=(i/3-.5)*Math.PI;
-     const px=x+Math.cos(angle)*scale*.36,py=y+Math.sin(angle)*scale*.36;
+     const px=x+Math.cos(angle)*scale*radius,py=y+Math.sin(angle)*scale*radius;
      if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
    }
-   ctx.closePath();ctx.fillStyle="#100f13";ctx.fill();
-   ctx.strokeStyle="#68ddc4";ctx.lineWidth=Math.max(1,scale*.055);ctx.stroke();
+   ctx.closePath();
+   if(ready){ctx.fillStyle="#100f13";ctx.fill();}
+   ctx.strokeStyle="#68ddc4"+alpha;ctx.lineWidth=Math.max(1,scale*.055);ctx.stroke();
  }
  ctx.restore();
 }
@@ -161,7 +178,7 @@ export function drawOcellusFloorMarkers(ctx:OffscreenCanvasRenderingContext2D,at
  * Overlay only currently flooded tiles, never redraw safe tiles over the
  * full-resolution top surface. Symbols are drawn by their entities later. */
 export function drawOcellusGround(ctx:OffscreenCanvasRenderingContext2D,scale:number,stage:PhaseFrame["stage"],
- upper?:HTMLImageElement,minimap?:HTMLImageElement,stone?:HTMLImageElement,flood?:HTMLImageElement,relief?:HTMLImageElement):void {
+ upper?:HTMLImageElement,minimap?:HTMLImageElement,stone?:HTMLImageElement,flood?:HTMLImageElement,relief?:HTMLImageElement,rimOpacity=1):void {
  if(!Number.isFinite(scale)||scale<=0)return;
  ctx.save();ctx.imageSmoothingEnabled=false;
  ctx.fillStyle="#000000";ctx.fillRect(0,0,BOARD_WIDTH*scale,BOARD_HEIGHT*scale);
@@ -178,7 +195,7 @@ export function drawOcellusGround(ctx:OffscreenCanvasRenderingContext2D,scale:nu
   if(flooded||(!ready&&(stoneReady||!mapReady)))drawOcellusFloorTile(ctx,tile,scale,flooded?"void":"native",stone,flood);
  }
  drawOcellusDiagonalFlood(ctx,scale,stage,flood);
- drawOcellusVoidRim(ctx,scale,stage);
+ drawOcellusVoidRim(ctx,scale,stage,rimOpacity);
  // Preserve genuine raised native rock above the ground effect; the
  // transient floor markers are rendered later by the tile entities.
  if((stage==="inner-void"||stage==="outer-void")&&relief?.complete&&relief.naturalWidth===896&&relief.naturalHeight===832)

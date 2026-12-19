@@ -12,6 +12,8 @@ import { MAX_HP, STARTING_HP } from "./Phase4Rules";
 import { displayedBossOverhead } from "./OcellusPresentation";
 import { enhanceLoadout } from "../ui/loadoutInteractions";
 import { readOcellusAudio, saveOcellusAudio } from "./OcellusAudio";
+import { OcellusTutorialPanel } from "./OcellusTutorialPanel";
+import type { TutorialId } from "./OcellusTutorial";
 import { attemptMetrics, formatAttemptTime, damageBreakdown, attemptPercentage } from "./OcellusAttempt";
 
 declare const __OSRS_CACHE_RENDER_MANIFEST_URL__: string;
@@ -73,11 +75,12 @@ function createTrainer() {
   return new TrainerInstance(region, { readyTimer: 5 });
 }
 
-function SidebarToggle() {
+function SidebarToggle({ onManualChange }: { onManualChange: () => void }) {
   const visible = useSyncExternalStore(Settings.subscribe, () => Settings.getSnapshot().menuVisible);
   return (
     <button className="trainer-sidebar-toggle" type="button" aria-expanded={visible}
       aria-controls="right_panel" onClick={() => {
+        onManualChange();
         Settings.setMenuVisible(!visible);
         Settings.persistToStorage();
       }}>{visible ? "Hide controls" : "Controls"}</button>
@@ -265,6 +268,46 @@ export function OcellusApp() {
   const [loadoutOpen, setLoadoutOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const loadoutHost = useRef<HTMLDivElement>(null);
+  const [lessonMenuOpen, setLessonMenuOpen] = useState(false);
+  const resumeAfterLessonMenu = useRef(false);
+  const lessonMenuOpener = useRef<HTMLButtonElement | null>(null);
+  const restoreLessonFocus = useRef(false);
+  const restoreSidebarOnExit = useRef(false);
+  useEffect(() => {
+    if (!lessonMenuOpen && restoreLessonFocus.current) {
+      restoreLessonFocus.current = false;
+      lessonMenuOpener.current?.focus({ preventScroll: true });
+    }
+  }, [lessonMenuOpen]);
+  const openLessons = (opener: HTMLButtonElement) => {
+    lessonMenuOpener.current = opener;
+    resumeAfterLessonMenu.current = !trainer.world.isPaused;
+    if (resumeAfterLessonMenu.current) trainer.stop();
+    setLessonMenuOpen(true);
+  };
+  const closeLessons = () => {
+    restoreLessonFocus.current = true;
+    setLessonMenuOpen(false);
+    if (resumeAfterLessonMenu.current) trainer.start();
+    resumeAfterLessonMenu.current = false;
+  };
+  const resetToLesson = (id: TutorialId | null) => {
+    const wasTutorial = !!region.getSnapshot().tutorial;
+    if (id && !wasTutorial && window.matchMedia("(max-width: 650px)").matches &&
+      Settings.getSnapshot().menuVisible) {
+      // Give narrow displays the full arena without persisting a preference.
+      restoreSidebarOnExit.current = true;
+      Settings.setMenuVisible(false);
+    } else if (!id && restoreSidebarOnExit.current) {
+      restoreSidebarOnExit.current = false;
+      Settings.setMenuVisible(true);
+    }
+    restoreLessonFocus.current = false;
+    setLessonMenuOpen(false);
+    resumeAfterLessonMenu.current = false;
+    region.selectTutorial(id);
+    trainer.reset();
+  };
   useEffect(() => {
     // The pinned SDK creates AudioContext before the user interacts but
     // doesn't resume it. Browser audio requires a real pointer gesture.
@@ -314,7 +357,10 @@ export function OcellusApp() {
     <TrainerApp trainer={trainer} onLoadingStateChange={setLoading}>
       <GameOverlay>
         <TrainerLoadingSplash state={loading} />
-        <SidebarToggle />
+        <SidebarToggle onManualChange={() => { restoreSidebarOnExit.current = false; }} />
+        <OcellusTutorialPanel region={region} ready={loading?.status === "ready"}
+          menuOpen={lessonMenuOpen} openMenu={openLessons} closeMenu={closeLessons}
+          start={resetToLesson} exit={() => resetToLesson(null)} />
         <OcellusGameChat region={region} />
         <AttemptResults region={region} reset={() => trainer.reset()} />
         <div className="trainer-loadout-root" ref={loadoutHost}>

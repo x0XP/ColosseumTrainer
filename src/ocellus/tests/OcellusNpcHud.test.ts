@@ -88,3 +88,26 @@ test("rift charge reaches full only on detonation, and a killed rift hides its b
  r.burstAt=null;r.currentStats.hitpoint=0;r.dying=1;
  expect(r.chargeAgeAt(71)).toBeNull();
 });
+
+test("an untargetable Rift cannot display a live HP bar during its native despawn",()=>{
+ const r=Object.create(OcellusRift.prototype);
+ let tick=96;
+ r.region={getSnapshot:()=>({frame:{tick}})};
+ r.spawnedAt=67;r.dying=-1;r.currentStats={hitpoint:44};r.stats={hitpoint:44};r.burstAt=null;
+ r.incomingProjectiles=[];
+ const colours:string[]=[];
+ const ctx={fillRect:()=>colours.push(ctx.fillStyle),fillStyle:""};
+ const canvas=ctx as unknown as OffscreenCanvasRenderingContext2D;
+ r.drawHPBar(canvas,30,0);
+ expect(colours.splice(0)).toEqual(["red","lime","#1e1e0c","#e0c020"]);
+ tick=97;r.markDetonation(tick);
+ r.drawHPBar(canvas,30,0);
+ expect(colours.splice(0)).toEqual(["#1e1e0c","#e0c020"]);
+ // The burst flag must suppress the bars even before a death-countdown
+ // update has been sampled by the renderer.
+ tick=98;r.drawHPBar(canvas,30,0);
+ expect(colours).toEqual([]);
+ tick=96;r.burstAt=null;r.currentStats.hitpoint=0;
+ r.drawHPBar(canvas,30,0);
+ expect(colours).toEqual([]);
+});

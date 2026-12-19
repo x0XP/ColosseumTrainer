@@ -2,8 +2,8 @@
   command = "npm run build"
   publish = "dist"
 
-# Beta deploys build the selected SDK and cache reader revisions, generate this
-# trainer's cache assets, and include them in the published application.
+# Retain the legacy beta preview build context. The GitHub production build
+# and its checks run on main.
 [context.beta]
   command = "bash scripts/build-beta.sh"
   publish = "dist"
@@ -20,11 +20,11 @@
 # Keep the production branch on the same unpublished SDK and cache-reader
 # revisions while beta is promoted. These can return to the default build once
 # the corresponding SDK packages are released to npm.
-[context.colosseum]
+[context.main]
   command = "bash scripts/build-beta.sh"
   publish = "dist"
 
-[context.colosseum.environment]
+[context.main.environment]
   OSRS_SDK_REPO = "https://github.com/OldSchoolSDK/osrs-sdk.git"
   OSRS_SDK_BRANCH = "feat/cache-render-bundle"
   OSRS_CACHE_READER_REPO = "https://github.com/Supalosa/osrscachereader.git"

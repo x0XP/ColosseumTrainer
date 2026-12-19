@@ -11,6 +11,8 @@ import {
 } from "./Phase4Rules";
 import type { Tile, PhaseFrame } from "./Phase4Rules";
 import { Phase4Simulation, emptyFightStats } from "./Phase4Simulation";
+import { assessTutorial, initialTutorial, recordTutorialLaunch, tutorialLesson } from "./OcellusTutorial";
+import type { TutorialId, TutorialLesson, TutorialState } from "./OcellusTutorial";
 import { attemptSeed } from "./OcellusAttempt";
 import { OCELLUS_ASSETS } from "./Assets";
 import { installOcellusDeflection } from "./OcellusDeflection";
@@ -26,7 +28,8 @@ import type { HitsplatSlot } from "./OcellusHitsplatSlots";
 import { OcellusSpotEffect } from "./OcellusSpotEffects";
 import { floorLayersAt, drawOcellusFloorMarkers, drawOcellusGround } from "./OcellusStone";
 import { drawNativeOverheadIcon, drawRiftChargeBar, drawNativeNpcHealth } from "./OcellusNpcHud";
-import { specialTellSpotId,fragmentVisibleAt,terminalFloorMarkerVisible,explosionMarkerAt } from "./OcellusVisualCues";
+import { specialTellSpotId,fragmentMarkerAt,explosionMarkerAt } from "./OcellusVisualCues";
+import {environmentLightAt} from "./OcellusArenaLighting";
 import {OcellusCueClock} from "./OcellusCueClock";
 import {preloadOcellusServerSounds} from "./OcellusAudio";
 import { presentationAt, OCELLUS_DEATH_TICKS, OCELLUS_VICTORY_COUNTDOWN, OCELLUS_DEATH_EFFECTS, RIFT_CHARGE_TICKS, RIFT_DESPAWN_TICKS, RIFT_DETONATE_COUNTDOWN, riftBurstVisual, areaCueVolume, visualTickAt, sceneryTickAt } from "./OcellusPresentation";
@@ -51,6 +54,7 @@ export type OcellusView = Readonly<{
   tell: string | null;
   lastCause: string | null;
   chat: readonly OcellusGameMessage[];
+  tutorial?: TutorialState;
 }>;
 
 const emptyStats = emptyFightStats;
@@ -90,13 +94,11 @@ class FloorTile extends Entity {
   override get color() { return "#4d5849"; }
   override create3dModel() { return new FloorTileModel(this.location); }
   override draw(_tickPercent: number, ctx: OffscreenCanvasRenderingContext2D, _offset = {x: 0,y: 0}, scale = 1) {
-    const state=(this.region as OcellusRegion).getSnapshot();
-    const visualTick=(this.region as OcellusRegion).getVisualTick();
-    const explosion=explosionMarkerAt(state,visualTick,_tickPercent);
-    const marks=explosion?[explosion]:[];
-    const visibleOrbs=state.orbs.filter(o=>fragmentVisibleAt(o,state)&&terminalFloorMarkerVisible(state,o.void==="inner"?"inner-orb":"outer-orb",visualTick,_tickPercent)).map(o=>({tile:o.tile,picked:false}));
-    const visual=floorLayersAt(this.location,state.frame,marks,visibleOrbs);
-    drawOcellusFloorMarkers(ctx,this.location,scale,visual,explosion?.impact??null);
+    const region=this.region as OcellusRegion;
+    const {frame,explosion,fragments}=region.floorMarkers(_tickPercent);
+    const fragment=fragments.find(item=>tilesEqual(this.location,item.tile));
+    const visual=floorLayersAt(this.location,frame,explosion?[explosion]:[],[]);
+    drawOcellusFloorMarkers(ctx,this.location,scale,{...visual,orb:!!fragment},explosion?.impact??null,fragment);
   }
 }
 
@@ -263,6 +265,7 @@ export class OcellusBoss extends Mob {
         projectile, () => (this.region as OcellusRegion).bossLandingFrame(),
       );
       installOcellusStatGuard(projectile,()=>this.currentStats,()=>this.stats,deflected);
+      (this.region as OcellusRegion).observeTutorialLaunch(deflected);
     }
     super.addProjectile(projectile);
   }
@@ -305,7 +308,7 @@ export class OcellusRift extends Mob {
   /** Killed rifts hide their charge immediately. The burst itself has one
    * full-charge frame, even though the logical rift is no longer alive. */
   chargeAgeAt(tick:number):number|null {
-    if(this.burstAt===tick)return RIFT_CHARGE_TICKS;
+    if(this.burstAt!==null)return this.burstAt===tick?RIFT_CHARGE_TICKS:null;
     if(this.dying!==-1||this.currentStats.hitpoint<=0)return null;
     return Math.max(0,tick-this.spawnedAt);
   }
@@ -338,11 +341,15 @@ export class OcellusRift extends Mob {
     scale: number,
     verticalOffset = -(this.size / 2) * scale,
   ) {
-    drawNativeNpcHealth(context,this.healthBarWidth,verticalOffset,this.currentStats.hitpoint,this.stats.hitpoint,this.healthScale);
-    // Game rift charge bar: dark olive backing, yellow charge below green HP.
-    const width = this.healthBarWidth;
     const elapsed=this.chargeAgeAt((this.region as OcellusRegion).getSnapshot().frame.tick);
-    if(elapsed!==null)drawRiftChargeBar(context,width,verticalOffset,elapsed,RIFT_CHARGE_TICKS);
+    if(elapsed===null)return;
+    const width=this.healthBarWidth;
+    // A detonating Rift keeps only its full yellow cue on the burst tick.
+    // Keep rendering the native despawn pose, but no misleading green HP
+    // bar on this now-untargetable actor or empty red bar on a combat kill.
+    if(this.burstAt===null)
+      drawNativeNpcHealth(context,width,verticalOffset,this.currentStats.hitpoint,this.stats.hitpoint,this.healthScale);
+    drawRiftChargeBar(context,width,verticalOffset,elapsed,RIFT_CHARGE_TICKS);
   }
   override get deathAnimationLength() { return RIFT_DESPAWN_TICKS; }
   get attackSpeed() { return 0; }
@@ -438,6 +445,18 @@ export class OcellusRegion extends Region {
   private chat: readonly OcellusGameMessage[] = [];
   private victoryTicksLeft: number | null = null;
   private sceneryStartTick=0;
+  private lesson: TutorialLesson | null = null;
+  private tutorial: TutorialState | null = null;
+  private lastTutorialObservation: Parameters<typeof assessTutorial>[1] | null = null;
+
+  /** Call immediately before TrainerInstance.reset(); do not change a live attempt in-place. */
+  selectTutorial(id: TutorialId | null): void {
+    this.lesson = id === null ? null : tutorialLesson(id);
+  }
+
+  observeTutorialLaunch(deflected: boolean): void {
+    if (this.tutorial) this.tutorial = recordTutorialLaunch(this.tutorial, this.view.frame, deflected);
+  }
 
 
   drawOcellusMinimap(ctx:OffscreenCanvasRenderingContext2D,rotation=0,interpolate=false):void {
@@ -475,14 +494,33 @@ export class OcellusRegion extends Region {
   override get height() { return BOARD_HEIGHT; }
   override rightClickActions() { return []; }
   override drawDefaultFloor() { return !Settings.use3dView; }
+  private markerFrame?:{
+    snapshot:OcellusView; tick:number; progress:number;
+    explosion:ReturnType<typeof explosionMarkerAt>;
+    fragments:NonNullable<ReturnType<typeof fragmentMarkerAt>>[];
+  };
+  floorMarkers(progress:number) {
+    const snapshot=this.view,tick=this.getVisualTick();
+    if(!this.markerFrame||this.markerFrame.snapshot!==snapshot||this.markerFrame.tick!==tick||this.markerFrame.progress!==progress){
+      const fragments=(["inner-orb","outer-orb"] as const)
+        .map(layer=>fragmentMarkerAt(snapshot,layer,tick,progress))
+        .filter((marker):marker is NonNullable<typeof marker>=>marker!==null);
+      this.markerFrame={snapshot,tick,progress,explosion:explosionMarkerAt(snapshot,tick,progress),fragments};
+    }
+    return {frame:snapshot.frame,explosion:this.markerFrame.explosion,fragments:this.markerFrame.fragments};
+  }
   override drawWorldBackground(ctx: OffscreenCanvasRenderingContext2D, scale: number) {
-    drawOcellusGround(ctx,scale,this.view.frame.stage,nativeUpperArtwork(),nativeMinimapArtwork(),
-      nativeFloorArtwork(),nativeFloodArtwork(),nativeReliefArtwork());
+    const {stage}=this.view.frame;
+    const rim=environmentLightAt(stage,this.getVisualTick(),this.world?.tickPercent??0);
+    drawOcellusGround(ctx,scale,stage,nativeUpperArtwork(),nativeMinimapArtwork(),
+      nativeFloorArtwork(),nativeFloodArtwork(),nativeReliefArtwork(),rim.inner+rim.outer);
   }
 
   override initialiseRegion() {
     this.sceneryStartTick=this.world?.globalTickCounter??0;
-    this.sim = new Phase4Simulation(attemptSeed(this.fixedSeed));
+    this.sim = new Phase4Simulation(this.lesson?.seed ?? attemptSeed(this.fixedSeed), this.lesson ?? undefined);
+    this.tutorial = this.lesson ? initialTutorial(this.lesson.id) : null;
+    this.lastTutorialObservation = null;
     this.cueClock?.reset();
     this.movementFrame=null;
     this.landingFrame=null;
@@ -493,7 +531,7 @@ export class OcellusRegion extends Region {
     this.chat = [];
     this.lastCause = null;
     this.victoryTicksLeft = null;
-    const player = new OcellusPlayer(this, PLAYER_SPAWN);
+    const player = new OcellusPlayer(this, this.lesson?.tile ?? PLAYER_SPAWN);
     installOcellusLifeforceRecovery(player);
     this.player = player;
     this.addPlayer(player);
@@ -521,9 +559,10 @@ export class OcellusRegion extends Region {
     this.addMob(boss);
     this.setBoss(boss);
     this.notify({
-      frame: stageAt(0), result: null, bossHp: boss.currentStats.hitpoint,
+      frame: this.sim.current(), result: null, bossHp: boss.currentStats.hitpoint,
       playerHp: player.currentStats.hitpoint, marks: [], orbs: [],
       rifts: 0, stats: emptyStats(), tell: null, lastCause: null, chat: [],
+      ...(this.tutorial ? { tutorial: this.tutorial } : {}),
     });
     return { player };
   }
@@ -555,18 +594,24 @@ export class OcellusRegion extends Region {
   }
 
   runEncounterTick() {
-    if (!this.player || !this.boss || this.view.result !== null) return;
+    if (!this.player || !this.boss || this.view.result !== null ||
+      (this.tutorial && this.tutorial.status !== "active")) return;
     this.reconcileResolvedRiftKills();
     const upcoming=this.sim.upcoming();
     const startPosition=this.tickStartTile?.tick===upcoming.tick?this.tickStartTile.tile:this.player.location;
     this.tickStartTile=null;
     const frame = this.sim.step(this.player.location, this.player.currentStats.hitpoint, this.activePrayer(),startPosition);
     for (const e of frame.effects) this.applyEffect(e);
+    if (this.tutorial) this.lastTutorialObservation = {
+      frame: frame.frame, stats: frame.stats, effects: frame.effects,
+      startTile: { ...startPosition }, hp: this.player.currentStats.hitpoint,
+      tell: frame.tell, orbs: frame.orbs,
+    };
     const burst = riftBurstVisual(frame.effects);
     if (burst !== null) {
       this.player.addSpotAnim({ id: burst, channel: "ocellus-rift-burst" });
     }
-    const presentation = presentationAt(frame.frame, this.sim.seed);
+    const presentation = presentationAt(frame.frame, this.sim.seed, this.lesson?.events);
     if (presentation.bossAnimation !== null) this.boss.playAnimation(presentation.bossAnimation);
     for (const id of presentation.bossSpotAnims) {
       this.boss.addSpotAnim({ id, channel: `ocellus-boss-effect-${id}` });
@@ -697,10 +742,25 @@ export class OcellusRegion extends Region {
       orbs: state.orbs, departingOrbs:state.departingOrbs, rifts: state.rifts.length,
       stats: state.stats, tell: state.tell, lastCause: this.lastCause,
       chat: this.chat,
+      ...(this.tutorial ? { tutorial: this.tutorial } : {}),
     });
   }
 
+  private finishTutorial(outcome: TutorialState): void {
+    if (!this.tutorial || this.tutorial.status !== "active") return;
+    this.tutorial = outcome;
+    this.updateView();
+    this.cueClock.reset();
+    this.world.stopTicking();
+  }
+
   private finish(result: "won" | "lost") {
+    if (this.tutorial) {
+      this.finishTutorial({ ...this.tutorial, status: "retry",
+        guidance: result === "lost" ? "You ran out of Hitpoints. Restart the drill and try the cue again." :
+          "Ocellus was defeated before the drill objective was met. Restart to practise the mechanic." });
+      return;
+    }
     if (this.view.result) return;
     this.updateView();
     this.notify({ ...this.view, result });
@@ -741,6 +801,17 @@ export class OcellusRegion extends Region {
     const bossHp = this.boss?.currentStats.hitpoint ?? 0;
     if (this.view.playerHp !== playerHp || this.view.bossHp !== bossHp) {
       this.notify({ ...this.view, playerHp, bossHp });
+    }
+    if (this.tutorial?.status === "active" && this.lastTutorialObservation) {
+      const observed = this.lastTutorialObservation;
+      this.lastTutorialObservation = null;
+      const next = assessTutorial(this.tutorial, { ...observed, hp: playerHp, stats: this.view.stats });
+      if (next.status !== "active") {
+        this.finishTutorial(next);
+        return;
+      }
+      this.tutorial = next;
+      if (this.view.tutorial !== next) this.notify({ ...this.view, tutorial: next });
     }
     if (this.victoryTicksLeft === null) return;
     this.victoryTicksLeft--;

@@ -187,3 +187,31 @@ test("2D explosion impact preserves ground and draws a fading ring inside the ma
  expect(ctx.arc.mock.calls.every(call=>call[2]<=10)).toBe(true);
  expect(ctx.save).toHaveBeenCalledTimes(3);expect(ctx.restore).toHaveBeenCalledTimes(3);
 });
+
+test("a forming or departing fragment is an outline; only a ready fragment is filled",()=>{
+ const ctx={save:jest.fn(),restore:jest.fn(),beginPath:jest.fn(),moveTo:jest.fn(),lineTo:jest.fn(),
+   closePath:jest.fn(),fill:jest.fn(),stroke:jest.fn(),strokeStyle:""};
+ const canvas=ctx as unknown as OffscreenCanvasRenderingContext2D;
+ const tile={x:5,y:5},layers={ground:"void",hole:false,mark:false,orb:true} as const;
+ drawOcellusFloorMarkers(canvas,tile,20,layers,null,{tile,kind:"forming",phase:.5});
+ expect(ctx.fill).not.toHaveBeenCalled();
+ expect(ctx.strokeStyle).toBe("#68ddc49f");
+ drawOcellusFloorMarkers(canvas,tile,20,layers,null,{tile,kind:"ready",phase:0});
+ expect(ctx.fill).toHaveBeenCalledTimes(1);
+ expect(ctx.strokeStyle).toBe("#68ddc4ff");
+ drawOcellusFloorMarkers(canvas,tile,20,layers,null,{tile,kind:"leaving",phase:.75});
+ expect(ctx.fill).toHaveBeenCalledTimes(1);
+ expect(ctx.strokeStyle).toBe("#68ddc439");
+ expect(ctx.stroke).toHaveBeenCalledTimes(3);
+});
+
+test("the 2D void rim accepts the shared native presentation pulse",()=>{
+ const gradient={addColorStop:jest.fn()};
+ const ctx={save:jest.fn(),restore:jest.fn(),createLinearGradient:jest.fn(()=>gradient),beginPath:jest.fn(),
+   moveTo:jest.fn(),lineTo:jest.fn(),closePath:jest.fn(),fill:jest.fn(),fillStyle:""};
+ const canvas=ctx as unknown as OffscreenCanvasRenderingContext2D;
+ drawOcellusVoidRim(canvas,20,"inner-void",0);
+ expect(ctx.fill).not.toHaveBeenCalled();
+ drawOcellusVoidRim(canvas,20,"inner-void",.85);
+ expect(gradient.addColorStop.mock.calls.slice(0,4)).toEqual([[0,"#b660dcd9"],[.25,"#b660dca5"],[.6,"#b660dc3d"],[1,"#b660dc00"]]);
+});

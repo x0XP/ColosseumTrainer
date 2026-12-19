@@ -2,7 +2,7 @@
 
 This is an **original Ocellus Phase 4 implementation built on the existing Sol Heredit Trainer's OSRS SDK framework**. Sol's boss class, arena and combat scripts are not imported.
 
-Development branch: `colosseum` (the default branch). Sol and Ocellus build together from one checkout and publish via a single GitHub Pages workflow.
+Production and integration branch: `main`. Sol and Ocellus build together from one checkout and publish via a single GitHub Pages workflow.
 
 ## Present implementation
 
@@ -16,9 +16,43 @@ Development branch: `colosseum` (the default branch). Sol and Ocellus build toge
 
 **This is an experimental Phase 4 prototype, not a verified full fight.** Phases 1–3 have **not** been implemented. Timing and interaction rules are derived from publicly documented fight logs and community research, and still require actual gameplay calibration. Native cache models, spot animations, hitsplats and recovered arena geometry are used throughout Phase 4. Final client postprocessing and some phase-specific scenery remain approximate. Normal attempts use fresh seeds; the loopback-only smoke harness uses seed 42 for reproducible verification.
 
+## Interactive Phase 4 tutorial
+
+Open **Tutorial** in the arena and choose any drill. There are ten short lessons:
+inner and outer void movement; explosion dodges; both types of lifeforce
+fragment; Protect from Melee, Range and Magic; Void Rifts; and attacking
+under Deflect Range. Use the actual arena, gear, movement and prayer controls
+rather than answering a quiz. Opening the selector pauses the current
+attempt; closing it without selecting a lesson resumes it. Selecting, retrying
+or leaving a drill resets the arena. **Back to normal fight** starts a fresh
+ordinary attempt; it does not continue a previous partially played fight.
+
+The drill starts near a real encounter event, uses a repeatable seed, and
+turns off unrelated events or floor damage where appropriate. It does not
+slow the current world tick setting, change the combat cue IDs, award credit
+for clicking the instructions, or alter the normal encounter's random seed
+and timeline. During training, the movement and fragment positions,
+protection at impact, ordinary rift kills and actual weapon launches are the
+sources of success. The explosion lesson explicitly cues *before* the
+mark: moving only after the visible mark starts is too late in this
+trainer's tick-order implementation. Equipment remains configurable;
+the overhead and rift drills refer to the default ranged loadout and its
+inventory scythe. Completion checkmarks are session-only.
+
+`OcellusTutorial.test.ts` covers every lesson, incorrect and late inputs,
+wrong prayer at impact, timeout, both fragment maturities and recovery,
+rift expiry, the style-switch/launch sequence, and isolation from the normal
+attempt. For manual browser verification: open and cancel the chooser;
+attempt a floor drill without moving, retry and actually walk to safe tiles;
+switch a prayer in the in-game tab on the cue; then exit and verify the
+normal countdown, full mechanics and empty counters. On a phone, the
+lesson menu must scroll without blocking canvas actions after it closes.
+This is coaching for the existing Phase 4 simulator, not implementation
+of phases 1–3 or certification of timings against the live game.
+
 ## Separation
 
-The Ocellus code is in `src/ocellus/`. `TRAINER_VARIANT=ocellus` selects the Ocellus entrypoint, HTML and ES2019 TypeScript profile. Sol keeps its default entrypoint, HTML and ES5 build target. Both live on `colosseum`, compiled with their respective SDK/cache profiles and deployed as one site.
+The Ocellus code is in `src/ocellus/`. `TRAINER_VARIANT=ocellus` selects the Ocellus entrypoint, HTML and ES2019 TypeScript profile. Sol keeps its default entrypoint, HTML and ES5 build target. Both live on `main`, compiled with their respective SDK/cache profiles and deployed as one site.
 
 ## Development
 
@@ -38,6 +72,16 @@ python3 -m http.server 8000 --directory dist
 ```
 
 The single GitHub Pages workflow first preserves the Sol build, then compiles Ocellus from the same checkout, runs the Chromium smoke test, and publishes Sol under `/ColosseumTrainer/` and Ocellus under `/ColosseumTrainer/ocellus/`.
+
+Production builds and deployments are gated to `refs/heads/main`, including
+manual dispatch. PR checks target `main`; the historical Beta Netlify build
+context remains available. Changing repository defaults or Pages environment
+rules is a separate administrative operation. When cutting over from the
+old branch, confirm the Pages source is GitHub Actions, restrict the Pages
+environment to `main`, update the repository default to `main`, and check
+both existing live routes after the first successful run. A workflow already
+stored on an old branch cannot be disabled by editing only `main`.
+
 
 ### Checks
 
@@ -64,7 +108,7 @@ Cache 2746 (OSRS revision 241) uses the newer unnamed map index. The older reade
 1. Validate Phase 4 timing, pray-at-impact and collision accuracy in actual browser play.
 2. Verify remaining reconstructed scenery and dynamic animation details against live footage.
 3. Add separately verified Phases 1–3 and transitions.
-4. Continue validating OSRS 2746 assets and deploy tested improvements from the default `colosseum` branch.
+4. Continue validating OSRS 2746 assets and deploy tested improvements from `main`.
 
 ### Native floor edge handling
 
@@ -436,3 +480,12 @@ Seven actor presentation fixtures, death countdown arithmetic and both new smoke
 
 ## 30 November — production compilation recovery and native fragment draw proof
 - Repair a778eb7f compiled both trainers; Chromium passed audio, early encounter, native scenery and permanent hole checks, then failed at the fragment end probe: actual sample was legitimate orb-outer-43:leaving, not mature loop (run 46421287736). Capture real model.draw samples after the initial mature actor proof instead of reading only after slower unrelated pathing and hole checks. Require same instance, slot, key, nondecreasing age and at least .64s elapsed over mature samples; distinguish departure by actual cue key. Restore the original draw method and retain samples in the artifact. Three direct fixture tests passed, covering legitimate departure, replacement, slot/key change and inadequate sampling; add to fast CI. Update browser assertion for new stone shader v8 cache key. No gameplay, geometry or animation changes. New browser result not yet verified.
+
+### Phase 4 cue readability
+
+The top-down renderer now uses the native spot-animation clock for forming,
+ready and departing fragments. It distinguishes the ready fragment with a
+filled marker and shares the 3D void-rim pulse; static rim contours are reused.
+A detonating Void Rift shows only its full charge on the impact tick, then
+retires both HUD bars while its native animation finishes. Destroyed rifts
+retire both bars immediately. Combat rules, camera and Sol are unchanged.

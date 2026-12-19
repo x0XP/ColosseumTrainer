@@ -1,4 +1,4 @@
-import type { AttackStyle, PhaseFrame } from "./Phase4Rules";
+import type { AttackStyle, EventKind, PhaseFrame } from "./Phase4Rules";
 import { bossOverheadAt, specialStyle } from "./Phase4Rules";
 
 /** Original cache 2746 animation frames and server-triggered sound effects.
@@ -16,7 +16,7 @@ export type OcellusPresentation = Readonly<{
 const cue = (id: number, delayMs = 0): GameSound => ({ id, delayMs });
 
 /** Deterministic visual script, keyed to the simulator's actual fight tick. */
-export function presentationAt(frame: PhaseFrame, seed: number): OcellusPresentation {
+export function presentationAt(frame: PhaseFrame, seed: number, practiceEvents?: readonly EventKind[]): OcellusPresentation {
   const offset = frame.offset;
   const events = frame.events.map(({ kind }) => kind);
   const contains = (kind: string) => events.includes(kind as typeof events[number]);
@@ -37,7 +37,7 @@ export function presentationAt(frame: PhaseFrame, seed: number): OcellusPresenta
   if (contains("lifeforce-hit") && frame.stage === "inner-void") {
     bossSpotAnims.push(4316);
   }
-  if (frame.cycle > 0 && (offset === 6 || offset === 37)) {
+  if ((!practiceEvents || practiceEvents.includes("explosion-mark")) && frame.cycle > 0 && (offset === 6 || offset === 37)) {
     playerSpotAnims.push(4340);
     sounds.push(cue(12638));
   }
@@ -47,10 +47,11 @@ export function presentationAt(frame: PhaseFrame, seed: number): OcellusPresenta
 
   // Sound cues occur at these documented offsets from each special's tell.
   // The melee and ranged impact audio are not played for other styles.
-  const transitionTell = offset === 24 ? 24 : offset === 52 ? 52 : null;
+  const specialsEnabled = !practiceEvents || practiceEvents.includes("special-tell");
+  const transitionTell = specialsEnabled && (offset === 24 || offset === 52) ? offset : null;
   const transitionStart =
-    offset >= 24 && offset <= 29 ? 24 :
-    offset >= 52 && offset <= 57 ? 52 : null;
+    specialsEnabled && offset >= 24 && offset <= 29 ? 24 :
+    specialsEnabled && offset >= 52 && offset <= 57 ? 52 : null;
   const transitionStyle: AttackStyle | null = transitionStart === null
     ? null : specialStyle(seed, frame.cycle, transitionStart === 24 ? 0 : 1);
   if (transitionTell !== null) {

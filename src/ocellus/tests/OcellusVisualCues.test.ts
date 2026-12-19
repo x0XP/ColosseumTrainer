@@ -1,5 +1,5 @@
 import { stageAt } from "../Phase4Rules";
-import { effectCue, specialTellSpotId, lingeringExplosionCue, orbLeavingCue, EFFECT_LOOKS, advanceEffectClock, effectPlaybackAt, nativeEffectPlaybackAt, nativeEffectInstance, orbDepartureCue } from "../OcellusVisualCues";
+import { effectCue, specialTellSpotId, lingeringExplosionCue, orbLeavingCue, EFFECT_LOOKS, advanceEffectClock, effectPlaybackAt, nativeEffectPlaybackAt, nativeEffectInstance, orbDepartureCue, fragmentMarkerAt } from "../OcellusVisualCues";
 import type { OcellusView } from "../OcellusRegion";
 import type { Orb, Mark } from "../Phase4Simulation";
 
@@ -176,16 +176,6 @@ test("victory advances only visual age without changing the frozen mechanic fram
  expect(frame.tick).toBe(18);
 });
 
-import {terminalFloorMarkerVisible} from "../OcellusVisualCues";
-test("top-down markers retire with native one-shots after the killing blow",()=>{
- const state={...view(18,[]),impactMark:{void:"inner" as const,pulse:0,tile:at(5,1)},bossHp:0};
- expect(terminalFloorMarkerVisible(state,"explosion",18,.25)).toBe(true);
- expect(terminalFloorMarkerVisible(state,"explosion",19,0)).toBe(false);
- expect(terminalFloorMarkerVisible({...state,bossHp:50},"explosion",19,0)).toBe(true);
- expect(terminalFloorMarkerVisible({...view(24,[orb]),bossHp:0},"inner-orb",35,0)).toBe(true);
- expect(terminalFloorMarkerVisible({...view(24,[]),bossHp:0},"inner-orb",35,0)).toBe(false);
-});
-
 import {sceneryTickAt} from "../OcellusPresentation";
 test("persistent scenery ages through ready countdown and death, resets by attempt origin",()=>{
  const start=100;
@@ -196,4 +186,22 @@ test("persistent scenery ages through ready countdown and death, resets by attem
  expect(sceneryTickAt(204,205)).toBe(0);
  expect(sceneryTickAt(NaN,start)).toBe(0);
  expect(sceneryTickAt(start,Infinity)).toBe(0);
+});
+
+test("the 2D fragment distinguishes formation, readiness and authoritative departure",()=>{
+ const forming=fragmentMarkerAt(view(18,[orb]),"inner-orb",18,.5);
+ expect(forming).toMatchObject({tile:orb.tile,kind:"forming"});
+ expect(forming?.phase).toBeCloseTo(195/364);
+ expect(fragmentMarkerAt(view(24,[orb]),"inner-orb",24,0)).toEqual({tile:orb.tile,kind:"ready",phase:0});
+ const claimed={...orb,picked:true,claimAt:25};
+ expect(fragmentMarkerAt(view(25,[claimed]),"inner-orb",25,0)?.kind).toBe("ready");
+ const returned={...view(26,[]),departingOrbs:[claimed]};
+ expect(fragmentMarkerAt(returned,"inner-orb",26,.5)).toEqual({tile:orb.tile,kind:"leaving",phase:.5});
+ expect(fragmentMarkerAt(returned,"inner-orb",27,0)).toBeNull();
+ const expired={...view(36,[]),departingOrbs:[orb]};
+ expect(fragmentMarkerAt(expired,"inner-orb",36,0)?.kind).toBe("leaving");
+ const outer:Orb={...orb,void:"outer",createdAt:43,maturesAt:49,expiresAt:61};
+ expect(fragmentMarkerAt(view(48,[outer]),"outer-orb",48,1)?.phase).toBeCloseTo(180/182);
+ expect(fragmentMarkerAt(view(49,[outer]),"outer-orb",49,0)?.kind).toBe("ready");
+ expect(fragmentMarkerAt(view(49,[outer]),"inner-orb",49,0)).toBeNull();
 });

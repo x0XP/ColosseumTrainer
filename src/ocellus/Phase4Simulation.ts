@@ -2,7 +2,7 @@ import {
   Tile, PhaseFrame, PhaseEvent, stageAt, voidFloorHits, isHole, inPlatform,
   orbLocation, outerOrbLocation, inNearSquare, distance, random01, specialStyle, riftLocations,
 } from "./Phase4Rules";
-import type { AttackStyle } from "./Phase4Rules";
+import type { AttackStyle, EventKind } from "./Phase4Rules";
 import { RIFT_CHARGE_TICKS } from "./OcellusPresentation";
 
 export type GamePrayer = "melee" | "range" | "magic" | null;
@@ -91,6 +91,12 @@ export type FrameResult = Readonly<{
   tell: string | null;
 }>;
 
+export type PracticeRules = Readonly<{
+  start: number;
+  events: readonly EventKind[];
+  floorDamage?: boolean;
+}>;
+
 const atSame = (a: Tile, b: Tile) => a.x === b.x && a.y === b.y;
 const values = (a: number, b: number, seed: number, tick: number): number =>
   a + Math.floor(random01(seed, tick, a + b) * (b - a + 1));
@@ -107,7 +113,7 @@ export class Phase4Simulation {
   private departingOrbs: Orb[] = [];
   private readonly rifts: RiftState[] = [];
   private nextRiftId = 0;
-  private nextTick = 0;
+  private nextTick: number;
   private nearSquareEntry: Tile | null = null;
   private pendingSpecial: AttackStyle | null = null;
   private pendingHeal = 0;
@@ -115,10 +121,18 @@ export class Phase4Simulation {
   private pendingBossHeal = 0;
   private pendingSpecialHeals: { due: number; amount: number }[] = [];
   private stats: FightStats = emptyFightStats();
-  constructor(readonly seed = 12345) {}
+  constructor(readonly seed = 12345, private readonly practice?: PracticeRules) {
+    this.nextTick = practice?.start ?? 0;
+  }
 
-  current() { return stageAt(Math.max(0, this.nextTick - 1)); }
-  upcoming() { return stageAt(this.nextTick); }
+  private frameAt(tick: number): PhaseFrame {
+    const frame = stageAt(tick);
+    return this.practice ? { ...frame, events: frame.events.filter(event =>
+      this.practice!.events.includes(event.kind)) } : frame;
+  }
+
+  current() { return this.frameAt(Math.max(0, this.nextTick - 1)); }
+  upcoming() { return this.frameAt(this.nextTick); }
   snapshot() {
     const copyMark = (m: Mark): Mark => ({ ...m, tile: { ...m.tile } });
     return {
@@ -140,7 +154,7 @@ export class Phase4Simulation {
 
   step(position: Tile, currentHp: number, prayer: GamePrayer, tickStartTile:Tile=position): FrameResult {
     const t = this.nextTick++;
-    const frame = stageAt(t);
+    const frame = this.frameAt(t);
     this.impactMark = null;
     this.departingOrbs = [];
     // The last entry into the five-by-five ring determines the OUTER orb's
@@ -184,10 +198,10 @@ export class Phase4Simulation {
     this.pendingSpecialHeals = this.pendingSpecialHeals.filter((entry) => entry.due > t);
 
     if (frame.cycle > this.stats.cycles) this.stats.cycles = frame.cycle;
-    if (inPlatform(tickStartTile) && voidFloorHits(frame, tickStartTile)) {
+    if ((!this.practice || this.practice.floorDamage) && inPlatform(tickStartTile) && voidFloorHits(frame, tickStartTile)) {
       damage(values(9, 11, this.seed, t + 280), "Void floor");
     }
-    if (inPlatform(tickStartTile) && isHole(tickStartTile)) {
+    if ((!this.practice || this.practice.floorDamage) && inPlatform(tickStartTile) && isHole(tickStartTile)) {
       damage(values(9, 11, this.seed, t + 390), "Lingering void");
     }
 

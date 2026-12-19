@@ -6,6 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import {gunzipSync} from "node:zlib";
 import {validateSceneryRaster,verifySceneryRaster,verifyFlameRaster} from "./ocellus-scenery-pixel-proof.mjs";
 import {EXPLOSION_FRAME_LENGTHS} from "./audit-ocellus-spot-assets.mjs";
@@ -113,6 +114,7 @@ await new Promise((resolve, reject) => {
   server.listen(webPort, host, resolve);
 });
 
+const smokeProfile = fs.mkdtempSync(path.join(tmpdir(), "ocellus-smoke-chrome-"));
 const chrome = spawn(browserPath, [
   "--headless=new", "--no-sandbox", "--disable-dev-shm-usage",
   // Capture a normal desktop layout, not Chromium's narrow 780px default.
@@ -120,7 +122,7 @@ const chrome = spawn(browserPath, [
   "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader",
   "--no-first-run", "--disable-background-networking",
   "--remote-allow-origins=*", "--remote-debugging-port=" + debuggerPort,
-  "--user-data-dir=/tmp/ocellus-smoke-chrome",
+  "--user-data-dir=" + smokeProfile,
   "about:blank",
 ], { stdio: ["ignore", "ignore", "pipe"] });
 let browserLog = "";
@@ -533,6 +535,25 @@ try {
     "Ocellus fight did not resolve the first lifeforce hit in Chromium. " +
     JSON.stringify({ runtimeErrors: runtimeErrors.slice(-5), consoleErrors: consoleErrors.slice(-5) }),
   );
+  // Real damage and engine progression have been asserted. Keep the idle
+  // player alive in the following rendering and synthetic lifecycle fixtures.
+  const visualFixture = await call("Runtime.evaluate", {
+    expression: `(() => {
+      const region = window.__ocellusSmokeRegion;
+      if (!region?.player || !region?.boss || !region?.applyEffect)
+        return { error: "Local visual capture fixture unavailable" };
+      region.player.currentStats.hitpoint = 99;
+      const apply = region.applyEffect.bind(region);
+      region.applyEffect = (effect) => {
+        if (effect.kind !== "damage") apply(effect);
+      };
+      return { tick: region.getSnapshot().frame.tick };
+    })()`,
+    returnByValue: true,
+  });
+  if (visualFixture.result?.value?.error)
+    throw new Error("Ocellus local visual capture failed: " +
+      visualFixture.result.value.error);
   // The recorded lifeforce tell is game chat, not boss overhead text.
   const lifeforceChat = await call("Runtime.evaluate", {
     expression: 'document.querySelector("#game_chat")?.textContent ?? ""',
@@ -632,6 +653,38 @@ try {
   const fractional=interpolatedMap.result?.value;
   if(fractional?.player?.join(",")!=="255,255,255,255"||(fractional.visible&&fractional.marker.join(",")!=="255,255,0,255"))throw Error("Fractional minimap mismatch: "+JSON.stringify(fractional));
   console.log("Interpolated player minimap pixels verified: "+JSON.stringify(fractional));
+  const fragmentRaster=await call("Runtime.evaluate",{expression:`(() => {
+    const region=window.__ocellusSmokeRegion;
+    const base=region.getSnapshot();
+    const at={x:5,y:5},scale=48;
+    const tile=[...region.entities].find(entity=>entity.omitFromOcellus3d&&entity.location.x===at.x&&entity.location.y===at.y);
+    if(!tile)return null;
+    const fragment={void:"inner",tile:at,createdAt:12,maturesAt:24,expiresAt:36,picked:false,claimAt:null};
+    const ctx=new OffscreenCanvas(14*scale,13*scale).getContext("2d");
+    const draw=(tick,progress,orbs,departingOrbs)=>{
+      region.view={...base,frame:{...base.frame,tick,stage:"inner-void",events:[]},marks:[],orbs,departingOrbs};
+      ctx.clearRect(0,0,14*scale,13*scale);
+      tile.draw(progress,ctx,at,scale);
+      const pixels=ctx.getImageData(at.x*scale,at.y*scale,scale,scale).data;
+      let painted=0;
+      for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0)painted++;
+      return {painted,center:pixels[(scale/2*scale+scale/2)*4+3]};
+    };
+    try{
+      return {
+        forming:draw(18,.5,[fragment],[]),
+        ready:draw(24,0,[fragment],[]),
+        leaving:draw(26,.5,[],[{...fragment,picked:true,claimAt:25}]),
+        gone:draw(27,0,[],[]),
+      };
+    }finally{region.view=base;}
+  })()`,returnByValue:true});
+  const symbols=fragmentRaster.result?.value;
+  if(!symbols||symbols.forming.painted<10||symbols.forming.center!==0||symbols.ready.center!==255||
+     symbols.ready.painted<=symbols.forming.painted||symbols.leaving.painted<10||symbols.leaving.center!==0||symbols.gone.painted!==0)
+    throw Error("Phase 4 top-down fragment cues lost their visible state: "+JSON.stringify(symbols??fragmentRaster.exceptionDetails));
+  console.log("Ocellus top-down fragment raster verified: "+JSON.stringify(symbols));
+
   if (nativeFloorStatus !== 200) throw new Error("Original floor texture not loaded by Chromium: "+nativeFloorStatus);
   console.log("Original Ocellus floor texture loaded: "+floorProof.pixels+" pixels, "+floorProof.extendedPixels+" edge-extension pixels");
   // Read the actual generated textures in Chromium. The masked artwork
@@ -692,7 +745,7 @@ try {
     format: "png", captureBeyondViewport: false, fromSurface: true,
   });
   if (!shot.data) throw new Error("Ocellus WebGL screenshot was empty");
-  fs.mkdirSync("artifacts", { recursive: true });
+  fs.mkdirSync(path.join("artifacts", "ocellus-scenery"), { recursive: true });
   const visualFrames = [];
   const recordVisualFrame=(file,requestedTick,observedTick,details={})=>{
     visualFrames.push({file,requestedTick,observedTick,...details});
@@ -769,8 +822,23 @@ try {
         // display an impossible destroyed/spawned ratio.
         region.sim.stats.riftsSpawned += 2;
         window.__ocellusSmokeRifts = { animations, detonated, killed };
-        killed.currentStats.hitpoint = 0;
-        return JSON.stringify({ animations, detonationCountdown, detonationRemoved });
+        const ctx=new OffscreenCanvas(100,16).getContext("2d");
+        ctx.translate(50,0);
+        const currentView=region.getSnapshot();
+        const read=(rift,tick)=>{
+          region.view={...currentView,frame:{...currentView.frame,tick}};
+          ctx.clearRect(-50,0,100,16);
+          rift.drawHPBar(ctx,30,0);
+          return [2,7].map(y=>[...ctx.getImageData(50,y,1,1).data]);
+        };
+        let hud;
+        try {
+          const tick=detonated.burstAt;
+          const live=read(killed,tick),burst=read(detonated,tick),after=read(detonated,tick+1);
+          killed.currentStats.hitpoint=0;
+          hud={live,burst,after,killed:read(killed,tick)};
+        } finally { region.view=currentView; }
+        return JSON.stringify({ animations, detonationCountdown, detonationRemoved,hud });
       } finally {
         region.addMob = addMob;
       }
@@ -784,6 +852,12 @@ try {
       !firstRift.animations?.some(({ rift, id }) => rift === 9001 && id === 14898) ||
       !firstRift.animations?.some(({ rift, id }) => rift === 9002 && id === 14896))
     throw new Error("Ocellus Rift spawn/detonation sequence failed: " + JSON.stringify(firstRift));
+  const riftHud=firstRift.hud,clear="0,0,0,0";
+  if(riftHud?.live[0].join()!=="0,255,0,255"||riftHud.burst[0].join()!==clear||
+     riftHud.burst[1].join()!=="224,192,32,255"||
+     [...riftHud.after,...riftHud.killed].some(pixel=>pixel.join()!==clear))
+    throw Error("Rift health or charge persisted beyond its visual lifetime: "+JSON.stringify(riftHud));
+  console.log("Ocellus Rift HUD raster verified: "+JSON.stringify(riftHud));
   let killedRiftDeath = false;
   for (let attempt = 0; attempt < 22; attempt++) {
     await sleep(200);
@@ -829,27 +903,7 @@ try {
       JSON.stringify(riftChat));
   console.log("Ocellus Rift native spawn 14896, detonation 14898, death 14897 and game chat verified.");
 
-  // The early screenshot cannot prove the original phase-transition VFX
-  // are visible. Capture the first actual cache effect at P4 tick 33 in the
-  // SAME Chromium/WebGL session. Suppress only damage in the LOCAL CI fixture
-  // so six normal void explosions cannot kill the idle screenshot player.
-  const visualFixture = await call("Runtime.evaluate", {
-    expression: `(() => {
-      const region = window.__ocellusSmokeRegion;
-      if (!region?.player || !region?.boss || !region?.applyEffect)
-        return { error: "Local visual capture fixture unavailable" };
-      region.player.currentStats.hitpoint = 99;
-      const apply = region.applyEffect.bind(region);
-      region.applyEffect = (effect) => {
-        if (effect.kind !== "damage") apply(effect);
-      };
-      return { tick: region.getSnapshot().frame.tick };
-    })()`,
-    returnByValue: true,
-  });
-  if (visualFixture.result?.value?.error)
-    throw new Error("Ocellus local visual capture failed: " +
-      visualFixture.result.value.error);
+  // Capture the first cache transition effect in this same WebGL session.
   let transitionTick = 0;
   for (let attempt = 0; attempt < 120; attempt++) {
     await sleep(125);
@@ -2355,11 +2409,78 @@ try {
     console.log("Real Ocellus variable-speed clock, pause and melee audio verified: "+JSON.stringify(speedProof[speedProof.length-1]));
   }
   fs.writeFileSync(path.join("artifacts","ocellus-scenery","native-variable-speed-timing.json"),JSON.stringify(speedProof,null,2)+"\n");
+  // Tutorial opt-in, restart, actual movement credit and a clean exit.
+  // Reload after the timing fixtures; this uses the ordinary 600 ms world.
+  await call("Page.reload", {ignoreCache:false});
+  const tutorialEvaluate = async expression => {
+    const evaluated = await call("Runtime.evaluate", {expression,returnByValue:true});
+    if (evaluated.exceptionDetails) throw Error("Tutorial smoke evaluation failed: " + JSON.stringify(evaluated.exceptionDetails));
+    return evaluated.result.value;
+  };
+  const tutorialWait = async (expression, description) => {
+    for (let i = 0; i < 240; i++) {
+      const value = await tutorialEvaluate(expression);
+      if (value) return value;
+      if (runtimeErrors.length) throw Error("Tutorial runtime error: " + JSON.stringify(runtimeErrors.slice(-3)));
+      await sleep(100);
+    }
+    throw Error("Timed out checking tutorial: " + description);
+  };
+  const tutorialClick = (scope, label) => tutorialEvaluate(`(() => {
+    const button = [...document.querySelectorAll(${JSON.stringify(scope)})].find(
+      node => node.textContent.trim() === ${JSON.stringify(label)});
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  await tutorialWait(`!!document.querySelector(".ocellus-tutorial-controls button") &&
+    !!window.__ocellusSmokeRegion?.player && !window.__ocellusSmokeRegion.getSnapshot().tutorial`, "opt-in button and normal mode");
+  await tutorialClick(".ocellus-tutorial-controls button", "Tutorial");
+  await tutorialWait(`document.querySelector(".ocellus-tutorial-menu")?.open && window.__ocellusSmokeRegion.world.isPaused`,
+    "open menu pauses normal mode");
+  await call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await tutorialWait(`!document.querySelector(".ocellus-tutorial-menu") && !window.__ocellusSmokeRegion.world.isPaused &&
+    document.activeElement === document.querySelector(".ocellus-tutorial-controls button")`,
+    "Escape resumes normal mode and returns focus");
+  await tutorialClick(".ocellus-tutorial-controls button", "Tutorial");
+  await tutorialWait(`document.querySelector(".ocellus-tutorial-menu")?.open`, "reopened lessons");
+  if (!await tutorialClick(".ocellus-tutorial-menu button", "Inner void")) throw Error("Inner void lesson missing");
+  await tutorialWait(`window.__ocellusSmokeRegion.getSnapshot().tutorial?.status === "retry" &&
+    !!document.querySelector(".ocellus-tutorial-result")`, "standing on the inner void fails");
+  if (!await tutorialClick(".ocellus-tutorial-result button", "Retry drill")) throw Error("Retry drill control missing");
+  const tutorialMovementArmed = await tutorialEvaluate(`(() => {
+    const region = window.__ocellusSmokeRegion;
+    if (region.getSnapshot().tutorial?.status !== "active") return false;
+    const stop = region.subscribe(() => {
+      if (region.getSnapshot().frame.tick !== 8) return;
+      stop();
+      region.player.moveTo(5, 2, "walk");
+    });
+    return true;
+  })()`);
+  if (!tutorialMovementArmed) throw Error("Could not queue ordinary movement in the retried drill");
+  await tutorialWait(`window.__ocellusSmokeRegion.getSnapshot().tutorial?.status === "passed" &&
+    window.__ocellusSmokeRegion.getSnapshot().stats.voidFloorDamage === 0 &&
+    !!document.querySelector(".ocellus-tutorial-result")`, "real queued movement clears the inner void");
+  if (!await tutorialClick(".ocellus-tutorial-result button", "Back to normal fight")) throw Error("Tutorial exit missing");
+  await tutorialWait(`(() => {
+    const region=window.__ocellusSmokeRegion, state=region.getSnapshot();
+    return !state.tutorial && !state.result && state.frame.tick < 8 &&
+      state.playerHp === 99 && Object.values(state.stats).every(value => value === 0) &&
+      !document.querySelector(".ocellus-tutorial-result") && !region.world.isPaused;
+  })()`, "clean normal reset after leaving tutorial");
+  console.log("Tutorial browser smoke verified opt-in, keyboard cancel, unsafe failure, retry, real movement success and clean exit.");
   const shaderErrors=consoleErrors.filter(e=>/THREE\.WebGLProgram: Shader Error|shader compilation failed|shader error|INVALID_OPERATION.*useProgram/i.test(e));
   if(shaderErrors.length)throw Error("WebGL shader regression: "+shaderErrors.join("\n"));
   console.log("Ocellus browser smoke check passed: 3D scene, native assets, first hit, void mark and boss death.");
 } finally {
   connection?.close();
-  chrome.kill("SIGTERM");
+  if (chrome.exitCode === null && chrome.signalCode === null) {
+    const exited = new Promise(resolve => chrome.once("exit",resolve));
+    chrome.kill("SIGTERM");
+    await Promise.race([exited,sleep(1500)]);
+  }
+  fs.rmSync(smokeProfile,{recursive:true,force:true});
   await new Promise((resolve) => server.close(resolve));
 }
