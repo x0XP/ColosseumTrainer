@@ -1,43 +1,36 @@
-# Sol Heredit Trainer
+# Sol Heredit and Ocellus trainers
 
-An independently maintained fork of [Supalosa's ColosseumTrainer](https://github.com/Supalosa/ColosseumTrainer) for practising the Fortis Colosseum and Sol Heredit encounter in Old School RuneScape.
+[**Play Sol Heredit**](https://x0xp.github.io/ColosseumTrainer/) · [**Play Ocellus Phase 4**](https://x0xp.github.io/ColosseumTrainer/ocellus/)
 
-**Play:** [Open on x0XP](https://x0xp.github.io/#sol-trainer) or [open full screen](https://x0xp.github.io/ColosseumTrainer/).
+Two Old School RuneScape encounters you can practise in your browser. Jump straight to the Sol phase that ends your Colosseum runs, or learn when to cross the flooded floor in the Fractured Archive.
 
-## About this fork
+## Sol Heredit: practise a specific attack
 
-This repository contains the editable source for our version of the trainer. We maintain it independently and publish the simulator through [x0XP](https://x0xp.github.io/#sol-trainer).
+Open **Attack sequences** in the controls and choose what Sol can use. If spears and shields are giving you trouble, leave those on and turn off **Triple Parry** and **Grapple**. Right-click Sol to jump to the phase you want. After the fight, compare **Spears dodged** with **Shields dodged** to see which one to practise next.
 
-Trainer development will stay here, independent of the main x0XP website.
+Working on the waves before Sol instead? Open [Colosseum Waves](https://x0xp.github.io/ColosseumTrainer/waves.html), choose a wave and press **Start**.
 
-## Ocellus Phase 4
+## Ocellus: learn the floor, then add the fight
 
-The [Ocellus Phase 4 trainer](https://x0xp.github.io/ColosseumTrainer/ocellus/) is developed on this repository's default `colosseum` branch alongside Sol. A single workflow builds both trainers from the same checkout and deploys them together to the live site. The SDK/cache versions differ, so Sol's original build is preserved before compiling Ocellus.
+Start with the floor: move **out** of the five-by-five centre for the inner void and **into** the ring around Ocellus for the outer void. In a normal attempt you'll also dodge marked explosions, recover lifeforce fragments, switch protection prayers and attack Void Rifts before their yellow charge bars fill. This experimental trainer covers **Phase 4 only**; timings and interactions are still being checked against the live encounter.
 
-Ocellus Phase 4 is experimental; Phases 1–3 are not implemented. See [OCELLUS_DEVELOPMENT.md](OCELLUS_DEVELOPMENT.md).
+**Optional tutorial.** If your build shows **Tutorial** in the arena, open it and choose any of the ten drills. Try **Inner void** and **Outer void** first, then **Recover lifeforce**: stand on the fragment when it turns solid and watch for the green heal. Other drills cover explosions, the outer fragment, three protection prayers, rifts and switching attack style against Deflect Range. The trainer checks what you do with the normal movement, gear and prayer controls.
 
-## Development
+Opening the lesson list pauses your attempt; closing it without choosing a drill resumes it. Starting or retrying a drill resets the arena. Use **Exit tutorial** during a drill or **Back to normal fight** after it to start a fresh Phase 4 attempt.
 
-The trainer uses TypeScript, React, Three.js and the OSRS SDK. It requires **Node.js 20** and compatible OSRS SDK and cache-reader dependencies. See [assets.md](assets.md) for the full asset setup.
+## Run the trainers locally
 
-Once the dependencies and asset tools are configured:
+| Trainer | Setup |
+| --- | --- |
+| Sol (Node.js 20) | Follow the [cache asset setup](assets.md#local-setup) for the matching SDK and reader. From the configured trainer checkout, run `npm run assets`, then `npm run start`. |
+| Ocellus (Node.js 22) | Follow the [Ocellus build instructions](OCELLUS_DEVELOPMENT.md#development) for its pinned SDK and cache reader. After building, run `python3 -m http.server 8000 --directory dist` and open `http://127.0.0.1:8000/`. |
 
-```bash
-npm ci
-npm run assets
-npm run start
-```
-
-Build the static application with:
-
-```bash
-npm run build
-```
-
-The build output is written to `dist/`. Generated OSRS cache assets are required for the trainer to run correctly.
+Both encounters are developed for `main`. The [GitHub Pages workflow](.github/workflows/publish-x0xp.yml) builds them from the same commit with their own dependencies, tests Ocellus in Chromium, and packages one site with Sol at the root and Ocellus at `/ocellus/`.
 
 ## Credits and licence
 
-The original trainer was created by **[Supalosa](https://github.com/Supalosa/ColosseumTrainer)**. This fork is maintained independently and is not an official Jagex project.
+[Supalosa created the original ColosseumTrainer](https://github.com/Supalosa/ColosseumTrainer), including its engine and encounter logic. x0XP maintains this project independently. Sol's in-game credits also recognise Tesla Owner for engine work, KiwiIskadda for detailed feedback, Syndra, Varadium, ro0bo and zyth for early testing and feedback, and kattykoo for Colosseum tips.
 
-The original project's [GNU General Public License v3.0](LICENSE) and applicable copyright notices are retained. RuneScape and its game assets belong to Jagex.
+The Ocellus encounter was implemented independently. [Julian-Dasilva's ArchiveOcellusTrainer](https://github.com/Julian-Dasilva/ArchiveOcellusTrainer) and its timing research from RuneLite fight logs and community footage informed the mechanics; the reference trainer is not a runtime dependency. See the [research notes](OCELLUS_DEVELOPMENT.md#research-and-attribution).
+
+The original project's [GNU General Public License v3.0](LICENSE) and copyright notices are retained. RuneScape and its game assets belong to Jagex. This is an unofficial fan project, not affiliated with Jagex.
