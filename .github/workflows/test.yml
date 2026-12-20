@@ -17,18 +17,19 @@ jobs:
         node-version: [20.x, 22.x]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: OldSchoolSDK/osrs-sdk
           ref: feat/cache-render-bundle
           path: .beta-sdk
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
-      - name: Test native scenery extraction and lighting
-        run: node --test scripts/ocellus-native-foundation.test.mjs scripts/ocellus-native-surface.test.mjs scripts/ocellus-object-lighting.test.mjs scripts/patch-ocellus-camera.test.mjs scripts/patch-ocellus-bossbar.test.mjs scripts/patch-ocellus-object-lighting.test.mjs scripts/patch-ocellus-viewport.test.mjs scripts/patch-ocellus-instanced-frames.test.mjs scripts/patch-ocellus-animation-cycles.test.mjs scripts/patch-ocellus-frame-sound-cycles.test.mjs scripts/patch-ocellus-minimap.test.mjs scripts/patch-ocellus-attached-textures.test.mjs scripts/patch-ocellus-actor-lifetime.test.mjs scripts/patch-ocellus-actor-presentation.test.mjs scripts/patch-ocellus-boss-alpha.test.mjs scripts/patch-ocellus-hitsplats.test.mjs scripts/patch-ocellus-texture-sampling.test.mjs scripts/audit-ocellus-native-actors.test.mjs scripts/audit-ocellus-spot-assets.test.mjs scripts/ocellus-backdrop.test.mjs scripts/audit-ocellus-collapse.test.mjs scripts/ocellus-scenery-pixel-proof.test.mjs scripts/ocellus-frame-benchmark.test.mjs scripts/ocellus-fragment-proof.test.mjs scripts/patch-ocellus-world.test.mjs scripts/patch-ocellus-actor-clock.test.mjs scripts/patch-ocellus-weapons.test.mjs scripts/patch-ocellus-combat-math.test.mjs scripts/patch-ocellus-projectile-clock.test.mjs scripts/patch-ocellus-landing-cap.test.mjs
       - name: Build beta SDK packages
         working-directory: .beta-sdk
         run: |
@@ -45,8 +46,40 @@ jobs:
             "${RUNNER_TEMP}/osrs-sdk-${SDK_VERSION}.tgz" \
             "${RUNNER_TEMP}/osrs-sdk-assets-${SDK_VERSION}.tgz" \
             "${RUNNER_TEMP}/osrs-sdk-react-${REACT_VERSION}.tgz"
-      - run: npm test -- --runInBand
+      - name: Run Sol and shared Jest tests against the Sol SDK
+        run: npm test -- --runInBand --testPathIgnorePatterns '/src/ocellus/'
       - name: Type-check Sol with its existing ES5 target
         run: npx tsc --noEmit --skipLibCheck
+
+  test-ocellus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install the canonical Ocellus SDK and build Ocellus
+        env:
+          OSRS_SDK_REPO: https://github.com/Julian-Dasilva/osrs-sdk.git
+          OSRS_SDK_COMMIT: 9995966c094c4cd18ab8b05038c9890ab95a189f
+          OSRS_CACHE_READER_REPO: https://github.com/Julian-Dasilva/osrscachereader.git
+          OSRS_CACHE_READER_COMMIT: 8ba9131f1afd1193e7c6180db5a895ffe9e21fa8
+          NETLIFY_CACHE_DIR: /tmp/ocellus-test-build-cache
+          COMMIT_REF: ocellus-ci
+          BUILD_DATE: "2026-11-15"
+          DEPLOY_URL: https://x0xp.github.io/ColosseumTrainer/ocellus/
+        run: bash scripts/build-ocellus.sh
+      - name: Run scenery and browser-evidence unit tests outside the build
+        run: >-
+          node --test
+          scripts/ocellus-fragment-proof.test.mjs
+          scripts/ocellus-frame-benchmark.test.mjs
+          scripts/ocellus-scenery-pixel-proof.test.mjs
+      - name: Run Ocellus Jest tests against the pinned Ocellus SDK
+        run: npm test -- --runInBand --testPathPattern '/src/ocellus/'
       - name: Type-check Ocellus with its ES2019 build profile
         run: npx tsc --project tsconfig.ocellus.json --noEmit --skipLibCheck
