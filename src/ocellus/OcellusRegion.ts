@@ -11,9 +11,10 @@ import {
 } from "./Phase4Rules";
 import type { Tile, PhaseFrame } from "./Phase4Rules";
 import { Phase4Simulation, emptyFightStats } from "./Phase4Simulation";
-import { assessTutorial, initialTutorial, recordTutorialLaunch, tutorialLesson } from "./OcellusTutorial";
+import { assessTutorial, initialTutorial, recordTutorialAttack, tutorialLesson } from "./OcellusTutorial";
 import type { TutorialId, TutorialLesson, TutorialState } from "./OcellusTutorial";
 import { attemptSeed } from "./OcellusAttempt";
+import { equipDeflectPracticeGear } from "./OcellusLoadout";
 import { OCELLUS_ASSETS } from "./Assets";
 import { installOcellusDeflection } from "./OcellusDeflection";
 import { installOcellusStatGuard, OCELLUS_DEMONBANE_EFFECTIVENESS } from "./OcellusStatGuard";
@@ -256,16 +257,16 @@ export class OcellusBoss extends Mob {
     // so the published frame is the launch-time frame for player attacks.
     // Do not apply boss prayers to non-player or environmental projectiles.
     if (projectile.from instanceof Player) {
-      const deflected = installOcellusDeflection(
-        projectile, (this.region as OcellusRegion).getSnapshot().frame,
-      );
+      const region = this.region as OcellusRegion;
+      const frameAtLaunch = region.getSnapshot().frame;
+      const deflected = installOcellusDeflection(projectile, frameAtLaunch);
       // Deflects use the prayer at LAUNCH; the explosion reduction uses
       // the combat stage at IMPACT, which may be several ticks later.
       installOcellusExplosionReduction(
         projectile, () => (this.region as OcellusRegion).bossLandingFrame(),
       );
       installOcellusStatGuard(projectile,()=>this.currentStats,()=>this.stats,deflected);
-      (this.region as OcellusRegion).observeTutorialLaunch(deflected);
+      region.observeTutorialAttack(projectile, frameAtLaunch, deflected);
     }
     super.addProjectile(projectile);
   }
@@ -454,8 +455,21 @@ export class OcellusRegion extends Region {
     this.lesson = id === null ? null : tutorialLesson(id);
   }
 
-  observeTutorialLaunch(deflected: boolean): void {
-    if (this.tutorial) this.tutorial = recordTutorialLaunch(this.tutorial, this.view.frame, deflected);
+  observeTutorialAttack(projectile: Projectile, frameAtLaunch: PhaseFrame, deflected: boolean): void {
+    if (this.tutorial?.lesson !== "deflect" || this.tutorial.status !== "active") return;
+    const style = projectile.attackStyle;
+    if (style === "range" && deflected) {
+      // Count a genuinely resolved block, not an attempted attack before impact.
+      const boss = this.boss;
+      const beforeHit = projectile.beforeHit.bind(projectile);
+      projectile.beforeHit = () => {
+        beforeHit();
+        if (this.boss === boss && this.tutorial)
+          this.tutorial = recordTutorialAttack(this.tutorial, frameAtLaunch, style, deflected);
+      };
+    } else {
+      this.tutorial = recordTutorialAttack(this.tutorial, frameAtLaunch, style, deflected);
+    }
   }
 
 
@@ -568,12 +582,19 @@ export class OcellusRegion extends Region {
   }
 
   override reset(startWorld = true) {
-    const result = super.reset(startWorld);
+    const deflectDrill = this.lesson?.id === "deflect";
+    // Let the SDK resolve the normal saved gear first, but finish Deflect's
+    // attempt-only equipment check before enabling input/ticks.
+    const result = super.reset(startWorld && !deflectDrill);
+    if (deflectDrill && this.tutorial && equipDeflectPracticeGear(result.player)) {
+      this.tutorial = { ...this.tutorial, practiceGear: true };
+    }
     result.player.stats.prayer = 99;
     result.player.currentStats.prayer = 99;
     result.player.stats.hitpoint = 99;
     result.player.currentStats.hitpoint = 99;
     this.updateView();
+    if (deflectDrill && startWorld) this.world.startTicking();
     return result;
   }
 

@@ -24,6 +24,7 @@ export type TutorialState = Readonly<{
   guidance: string;
   blocked: number;
   unblocked: number;
+  practiceGear?: boolean;
 }>;
 
 const RING_START: Tile = { x: 5, y: 3 };
@@ -68,7 +69,7 @@ export const OCELLUS_TUTORIAL_LESSONS: readonly TutorialLesson[] = [
     instruction: "Attack both Void Rifts before their yellow charge bars fill. Ordinary ranged and melee attacks hit the rifts for max damage. A kill lets you attack again immediately." },
   { ...DEFAULTS, id: "deflect", kind: "deflect", title: "Read the boss overhead", start: 39, end: 60,
     tile: RING_START, events: ["outer-start"],
-    instruction: "With the default loadout, attack under Deflect Range with the bow once to see it blocked. Then equip the scythe from your inventory and attack from the ring while the overhead is still active." },
+    instruction: "Use a ranged weapon and wait for Deflect Range to block the hit. Then use a melee weapon from the ring or cast a spell from the Spellbook while the overhead is still active." },
 ];
 
 export function tutorialLesson(id: TutorialId): TutorialLesson {
@@ -81,13 +82,16 @@ export function initialTutorial(id: TutorialId): TutorialState {
   return { lesson: id, status: "active", guidance: tutorialLesson(id).instruction, blocked: 0, unblocked: 0 };
 }
 
-/** Score actual SDK launch events while the relevant overhead is active.
- * Misses on a permitted style are valid actions; the attack roll is not a test.
+/** Credit a resolved ranged block and then a permitted SDK attack launch.
+ * A melee or magic miss still shows that the attack style was allowed.
  */
-export function recordTutorialLaunch(state: TutorialState, frame: PhaseFrame, deflected: boolean): TutorialState {
-  if (state.lesson !== "deflect" || state.status !== "active" || bossOverheadAt(frame) !== "Deflect Range") return state;
-  if (deflected) return { ...state, blocked: state.blocked + 1 };
-  if (!state.blocked) return state;
+export function recordTutorialAttack(
+  state: TutorialState, frameAtLaunch: PhaseFrame, style: string, deflected: boolean,
+): TutorialState {
+  if (state.lesson !== "deflect" || state.status !== "active" || bossOverheadAt(frameAtLaunch) !== "Deflect Range") return state;
+  if (deflected) return style === "range" ? { ...state, blocked: state.blocked + 1 } : state;
+  const followup = style === "stab" || style === "slash" || style === "crush" || style === "magic";
+  if (!state.blocked || !followup) return state;
   return { ...state, unblocked: state.unblocked + 1 };
 }
 
@@ -159,7 +163,7 @@ export function assessTutorial(state: TutorialState, observation: Observation): 
     case "deflect":
       if (state.blocked > 0 && state.unblocked > 0) return passed("The overhead blocked ranged. An attack using another style was allowed while it stayed active.");
       if (frame.tick >= lesson.end) return retry("Use ranged first, then switch to melee or magic while Deflect Range is still active.");
-      return coach(state.blocked ? "Ranged was blocked. Equip the scythe (or use magic) and attack now." :
-        "Check the boss's overhead. Launch a ranged attack to see it blocked.");
+      return coach(state.blocked ? "Ranged was blocked. Switch to melee and attack again, or cast Ice or Blood Barrage from the Spellbook." :
+        "Check the boss's overhead. Equip a ranged weapon, attack and wait for the block.");
   }
 }

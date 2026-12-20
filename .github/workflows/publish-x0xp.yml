@@ -137,6 +137,21 @@ jobs:
           touch dist/.nojekyll
           echo "Live Pages bundle: Sol + Ocellus; $(find dist -type f | wc -l) files."
 
+      - name: Test ordinary Ocellus player inputs on the packaged site
+        timeout-minutes: 6
+        run: |
+          python3 scripts/ocellus-release-inputs.test.py
+          python3 scripts/test-ocellus-release-inputs.py dist artifacts/ocellus-player-inputs
+
+      - name: Retain ordinary-route input results (including failures)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ocellus-release-player-inputs
+          path: artifacts/ocellus-player-inputs/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:

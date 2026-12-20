@@ -50,6 +50,36 @@ lesson menu must scroll without blocking canvas actions after it closes.
 This is coaching for the existing Phase 4 simulator, not implementation
 of phases 1–3 or certification of timings against the live game.
 
+### Release test: ordinary player input
+
+After both trainers are packaged, run `python3 scripts/test-ocellus-release-inputs.py dist artifacts/ocellus-player-inputs` with Node.js 22 and Chrome/Chromium available. The release check opens the real Pages route on loopback in separate clean desktop and portrait profiles, then completes **Recover outer lifeforce** and **Read the boss overhead** with trusted mouse or emulated touch input. The checks do not force a seed, inject SDK actions, or change combat timing. The portrait check is not a physical-phone test.
+
+The JSON summary and per-profile logs distinguish a failed startup from drills actually observed. Cold checks never use an asset mirror. For local diagnosis only, append `--diagnostic-mirror DIR` with byte-identical `dragon_arrow.glb` and `dragon_dart.glb`. The harness verifies their SHA-256 hashes and intercepts only their two exact CDN URLs in that diagnostic run. A failed cold check still fails the release even if the diagnostic passes.
+
+### Optional Phase 2 schematic practice
+
+Choose **Read the portal lanes** from the Ocellus tutorial menu. Match the marked
+E/W arm index (column) and N/S arm index (row) in five untimed patterns. The
+labels and line directions are teaching aids, not positions, travel directions,
+tile safety, or timings in the live fight. There is no movement, damage or
+inventory use. This is not a playable Phase 2 encounter.
+
+The first five non-null pairs match in the [clear][portal-clear] and
+[wipe][portal-wipe] Normal solo traces from the same player on 17th December
+2026: `[0,1], [3,1], [5,1], [3,3], [2,2]`. In the [pinned Blert
+interpreter][portal-index-source], the pair represents zero-based arm indices
+collected or inferred by the tracker, not confirmed world coordinates. Source
+snapshot independently cross-checked as Ocellus evidence `124edc90`.
+
+The schematic reuses the existing tutorial dialog pause. **Back to lessons**
+keeps that pause; **Close lessons** or Escape returns to the previous fight or
+drill state. Closing discards the schematic's progress. It does not reset an
+attempt, change settings, or count toward Phase 4 completion.
+
+[portal-clear]: https://blert.io/raids/tfa/2af9b5a2-7337-4677-9cfa-2ed429b5c77a/ocellus
+[portal-wipe]: https://blert.io/raids/tfa/09f705ba-cbed-4db3-8c5a-c862a984788d/ocellus
+[portal-index-source]: https://github.com/blert-io/blert/blob/854115c73e526921db19e58edddf01d18cd74332/blertlib/src/timeline/interpret/ocellus.rs#L237-L309
+
 ## Separation
 
 The Ocellus code is in `src/ocellus/`. `TRAINER_VARIANT=ocellus` selects the Ocellus entrypoint, HTML and ES2019 TypeScript profile. Sol keeps its default entrypoint, HTML and ES5 build target. Both live on `main`, compiled with their respective SDK/cache profiles and deployed as one site.
@@ -489,3 +519,15 @@ filled marker and shares the 3D void-rim pulse; static rim contours are reused.
 A detonating Void Rift shows only its full charge on the impact tick, then
 retires both HUD bars while its native animation finishes. Destroyed rifts
 retire both bars immediately. Combat rules, camera and Sol are unchanged.
+
+### Optional player projectile visuals
+
+The Ocellus-only pinned SDK build allows exactly the dragon arrow and dragon
+dart GLBs to fail without blocking the trainer. Each is fetched and decoded
+once, with a 4.5-second deadline that covers the response body and decoder.
+Successful downloads keep the original model; unavailable models use the
+SDK's existing simple projectile visual for that page session. A developer
+console warning identifies each degraded model and the reason. Reload to try
+the original model again. No projectile damage, timing, or 2D cue logic is
+changed. This does not bypass failure for required cache assets, alter Sol's
+SDK, or publish replacement copies of the external models.

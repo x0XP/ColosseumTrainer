@@ -57,6 +57,9 @@ node --test scripts/patch-ocellus-combat-math.test.mjs
 node scripts/patch-ocellus-combat-math.mjs "${SDK_TMP}"
 node --test scripts/patch-ocellus-projectile-clock.test.mjs
 node scripts/patch-ocellus-projectile-clock.mjs "${SDK_TMP}/src/sdk/weapons/Projectile.ts"
+# Bound the two optional projectile visuals without replacing required cache assets.
+node --test scripts/patch-ocellus-optional-projectile-models.test.mjs
+node scripts/patch-ocellus-optional-projectile-models.mjs "${SDK_TMP}"
 node --test scripts/patch-ocellus-landing-cap.test.mjs
 node scripts/patch-ocellus-landing-cap.mjs "${SDK_TMP}/src/sdk/Unit.ts"
 node --test scripts/patch-ocellus-minimap.test.mjs

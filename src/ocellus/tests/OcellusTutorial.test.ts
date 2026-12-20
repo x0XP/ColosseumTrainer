@@ -1,7 +1,9 @@
+import type { Projectile } from "osrs-sdk";
+import { OcellusRegion } from "../OcellusRegion";
 import { Phase4Simulation } from "../Phase4Simulation";
 import type { FrameResult, GamePrayer } from "../Phase4Simulation";
-import { assessTutorial, initialTutorial, OCELLUS_TUTORIAL_LESSONS, recordTutorialLaunch, tutorialLesson } from "../OcellusTutorial";
-import type { TutorialId } from "../OcellusTutorial";
+import { assessTutorial, initialTutorial, OCELLUS_TUTORIAL_LESSONS, recordTutorialAttack, tutorialLesson } from "../OcellusTutorial";
+import type { TutorialId, TutorialState } from "../OcellusTutorial";
 import { PLAYER_SPAWN, specialStyle, stageAt } from "../Phase4Rules";
 import type { Tile } from "../Phase4Rules";
 
@@ -114,15 +116,38 @@ test("rift credit comes from defeating both before the real eruption deadline", 
 
 test("Deflect Range drill requires the right launch order while the curse is active", () => {
   let state = initialTutorial("deflect");
-  expect(recordTutorialLaunch(state, stageAt(38), true)).toBe(state);
-  expect(recordTutorialLaunch(state, stageAt(50), false)).toBe(state);
-  state = recordTutorialLaunch(state, stageAt(51), true);
-  expect(recordTutorialLaunch(state, stageAt(61), false)).toBe(state);
+  expect(recordTutorialAttack(state, stageAt(38), "range", true)).toBe(state);
+  expect(recordTutorialAttack(state, stageAt(50), "crush", false)).toBe(state);
+  expect(recordTutorialAttack(state, stageAt(51), "magic", true)).toBe(state);
+  state = recordTutorialAttack(state, stageAt(51), "range", true);
+  expect(recordTutorialAttack(state, stageAt(55), "burn", false)).toBe(state);
+  expect(recordTutorialAttack(state, stageAt(55), "range", false)).toBe(state);
+  expect(recordTutorialAttack(state, stageAt(61), "magic", false)).toBe(state);
   const sim = new Phase4Simulation();
   const frame = sim.step(PLAYER_SPAWN, 99, null);
   expect(assessTutorial(state, { ...frame, hp: 99, startTile: PLAYER_SPAWN }).status).toBe("active");
-  state = recordTutorialLaunch(state, stageAt(58), false);
+  state = recordTutorialAttack(state, stageAt(58), "slash", false);
   expect(assessTutorial(state, { ...frame, frame: stageAt(58), hp: 99, startTile: PLAYER_SPAWN }).status).toBe("passed");
+});
+
+test("the Deflect drill credits a real projectile block only when it resolves", () => {
+  const region = new OcellusRegion([]);
+  const state = () => (region as unknown as { tutorial: TutorialState }).tutorial;
+  Object.assign(region, { tutorial: initialTutorial("deflect") });
+  const beforeHit = jest.fn();
+  const blocked = { attackStyle: "range", beforeHit } as unknown as Projectile;
+  const melee = { attackStyle: "crush" } as Projectile;
+
+  region.observeTutorialAttack(blocked, stageAt(43), true);
+  region.observeTutorialAttack(melee, stageAt(43), false);
+  expect(state().blocked).toBe(0);
+  expect(state().unblocked).toBe(0);
+  blocked.beforeHit();
+  expect(beforeHit).toHaveBeenCalledTimes(1);
+  expect(state().blocked).toBe(1);
+
+  region.observeTutorialAttack(melee, stageAt(45), false);
+  expect(state().unblocked).toBe(1);
 });
 
 test("normal and training worlds can coexist without mutation of normal rules", () => {

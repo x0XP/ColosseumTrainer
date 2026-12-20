@@ -348,7 +348,8 @@
   pointer-events: none;
   z-index: 549;
 }
-.ocellus-tutorial-coach strong { color: #efca7f; }
+.ocellus-tutorial-coach h2 { color: #efca7f; font: inherit; font-weight: bold; margin: 0; }
+.ocellus-tutorial-coach h2:focus-visible { outline: 2px solid #f6d48b; outline-offset: 2px; }
 .ocellus-tutorial-coach p { margin: 4px 0 0; }
 .ocellus-tutorial-result .trainer-reset-panel {
   display: grid;
@@ -396,3 +397,68 @@
 }
 
 .ocellus-tutorial-lesson-list { padding-bottom: 13px; }
+
+/* The schematic uses labels and line directions, not the game's colors or tiles. */
+.ocellus-portal-entry {
+  margin: 0 16px 10px;
+  padding: 10px 0;
+  border-top: 1px solid #b7986450;
+}
+.ocellus-portal-entry p { margin: 5px 0 8px; }
+.ocellus-tutorial-menu--portal { scroll-behavior: auto; }
+.ocellus-portal-practice { padding: 13px clamp(9px, 3vw, 16px); }
+.ocellus-portal-practice h2 { margin: 3px 0 8px; }
+.ocellus-portal-practice h3 { margin: 10px 0 2px; }
+.ocellus-portal-practice p { margin: 4px 0; }
+.ocellus-portal-practice .ocellus-portal-axes { color: #d3c9b7; font-size: 12px; }
+.ocellus-portal-board {
+  display: grid;
+  grid-template-columns: 22px repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  margin: 5px 0 8px;
+}
+.ocellus-portal-slot {
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  color: #d3c9b7;
+  white-space: pre;
+  font-weight: 600;
+}
+.ocellus-portal-slot[data-marked="true"] { color: #fff4de; font-weight: 800; }
+.ocellus-portal-cell {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  height: clamp(37px, 8vw, 48px);
+  min-width: 0;
+  border: 1px solid #85736d;
+  border-radius: 4px;
+  color: #fff4de;
+  background-color: #262735;
+  font: 750 17px/1 Arial, sans-serif;
+  cursor: pointer;
+  pointer-events: auto;
+  scroll-margin: 8px;
+}
+.ocellus-portal-cell:hover { border-color: #f8dca5; }
+.ocellus-portal-cell:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.ocellus-portal-cell[data-column="true"] {
+  background-image: repeating-linear-gradient(90deg, transparent 0 6px, #e7b87468 6px 7px);
+}
+.ocellus-portal-cell[data-row="true"] {
+  background-image: repeating-linear-gradient(0deg, transparent 0 6px, #8eefe665 6px 7px);
+}
+.ocellus-portal-cell[data-column="true"][data-row="true"] {
+  background-image: repeating-linear-gradient(90deg, transparent 0 6px, #e7b87468 6px 7px),
+    repeating-linear-gradient(0deg, transparent 0 6px, #8eefe665 6px 7px);
+}
+.ocellus-portal-cell[data-feedback="wrong"] { border: 2px solid #ffb4ad; }
+.ocellus-portal-cell[data-feedback="correct"] { border: 2px solid #bcf0bd; }
+.ocellus-portal-feedback { min-height: 2.8em; }
+.ocellus-portal-feedback[data-kind="wrong"] { color: #ffb4ad; }
+.ocellus-portal-feedback[data-kind="correct"] { color: #bcf0bd; }
+.ocellus-portal-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ocellus-portal-actions button:disabled { opacity: .55; cursor: default; }
+.ocellus-portal-source { margin-top: 8px; }
+.ocellus-portal-source a { color: #a9efe6; }

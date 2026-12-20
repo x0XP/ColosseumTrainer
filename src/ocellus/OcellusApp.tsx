@@ -8,6 +8,7 @@ import {
   TrainerApp, TrainerLoadingSplash,
 } from "osrs-sdk-react";
 import { OcellusRegion, primeOcellusPrayerIcons } from "./OcellusRegion";
+import { OCELLUS_LOADOUT } from "./OcellusLoadout";
 import { MAX_HP, STARTING_HP } from "./Phase4Rules";
 import { displayedBossOverhead } from "./OcellusPresentation";
 import { enhanceLoadout } from "../ui/loadoutInteractions";
@@ -17,25 +18,6 @@ import type { TutorialId } from "./OcellusTutorial";
 import { attemptMetrics, formatAttemptTime, damageBreakdown, attemptPercentage } from "./OcellusAttempt";
 
 declare const __OSRS_CACHE_RENDER_MANIFEST_URL__: string;
-const OCELLUS_LOADOUT = {
-  name: "Ocellus / Ranged",
-  equipment: {
-    weapon: 20997, offhand: null,
-    helmet: 27235, necklace: 33639, cape: 28951,
-    ammo: 11212, chest: 27238, legs: 27241,
-    feet: 31097, gloves: 26235, ring: 28310,
-  },
-  inventory: [
-    22325, 12926, 12695, 2444,
-    6685, 6685, 6685, 6685,
-    6685, 6685, 3024, 3024,
-    6685, 6685, 3024, 3024,
-    6685, 6685, 3024, 3024,
-    6685, 6685, 6685, 3024,
-    6685, 6685, 3024, 3024,
-  ],
-};
-
 function createTrainer() {
   CacheRender.configure(
     __OSRS_CACHE_RENDER_MANIFEST_URL__
@@ -270,23 +252,13 @@ export function OcellusApp() {
   const loadoutHost = useRef<HTMLDivElement>(null);
   const [lessonMenuOpen, setLessonMenuOpen] = useState(false);
   const resumeAfterLessonMenu = useRef(false);
-  const lessonMenuOpener = useRef<HTMLButtonElement | null>(null);
-  const restoreLessonFocus = useRef(false);
   const restoreSidebarOnExit = useRef(false);
-  useEffect(() => {
-    if (!lessonMenuOpen && restoreLessonFocus.current) {
-      restoreLessonFocus.current = false;
-      lessonMenuOpener.current?.focus({ preventScroll: true });
-    }
-  }, [lessonMenuOpen]);
-  const openLessons = (opener: HTMLButtonElement) => {
-    lessonMenuOpener.current = opener;
+  const openLessons = () => {
     resumeAfterLessonMenu.current = !trainer.world.isPaused;
     if (resumeAfterLessonMenu.current) trainer.stop();
     setLessonMenuOpen(true);
   };
   const closeLessons = () => {
-    restoreLessonFocus.current = true;
     setLessonMenuOpen(false);
     if (resumeAfterLessonMenu.current) trainer.start();
     resumeAfterLessonMenu.current = false;
@@ -302,7 +274,6 @@ export function OcellusApp() {
       restoreSidebarOnExit.current = false;
       Settings.setMenuVisible(true);
     }
-    restoreLessonFocus.current = false;
     setLessonMenuOpen(false);
     resumeAfterLessonMenu.current = false;
     region.selectTutorial(id);
